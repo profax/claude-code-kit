@@ -1,7 +1,7 @@
 // Mod tests, run against the engine itself: `claude plugin test .`
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, RenderElement } from 'claude-code'
 
 import { excerptOf, isText } from './code'
 import { blocks, inline, items, wrap } from './markdown'
@@ -363,6 +363,28 @@ test('a card under its path lies over the rows drawn after it, whole', async ($,
   // As wide as the reply, the card starts at its first column, past the bullet.
   expect(copy.props.left).toBe(2)
   expect(await below.find({ type: 'Code' })).toBeDefined()
+})
+
+/** Every element of `tree`, in the order the terminal paints them. */
+function painted (tree: RenderElement): { type?: string; props?: Record<string, unknown>; text?: unknown }[] {
+  const node = tree as { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+  return [node, ...(node.children ?? []).flatMap(child => (child !== null && typeof child === 'object' ? painted(child as RenderElement) : []))]
+}
+
+test('a card under its path lies over the reply\'s own lines below it, the engine\'s Markdown too', async ($, on) => {
+  // Seen in Ghostty: a reply ending in a paragraph without a path, which the engine draws, painted
+  // over the card; only the card's rows on the reply's blank lines showed.
+  world(on)
+  await startSession($)
+  // The reply's top scrolled away: no room over the path.
+  const ui = await shownAt($, 'a-1', '| a | b |\n|---|---|\n| 1 | 2 |\n\nMira src/app.ts\n\nY nada más.\n\nNada que ver aquí.', { first: 2, last: 8, of: 9 })
+  const order = painted(await ui.drawn())
+  const last = order.findLastIndex(node => node.type === 'Markdown')
+  const card = order.findLastIndex(node => node.type === 'Box' && node.props?.position === 'absolute')
+  expect(card).toBeGreaterThan(last)
+  // From the top of the path's paragraph, the blank line before it included: the card's title on
+  // the line under the path, whatever height the engine gave the table above.
+  expect(order[card]!.props).toMatchObject({ top: 2, left: 0 })
 })
 
 test('as the rows above scroll away, a card that no longer fits over its path is drawn again shorter', async ($, on) => {
