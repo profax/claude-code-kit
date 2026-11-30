@@ -3,6 +3,11 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.6 (2026-11-30)
+
+- **quick-peek**: in Ghostty and kitty the card of a PDF shows its first
+  page, read with `sips` on macOS and with `pdftoppm` from Poppler on Linux.
+
 ## 0.1.5 (2026-11-30)
 
 - **quick-peek**: a card under its path is no longer covered by the
