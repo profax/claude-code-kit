@@ -3,6 +3,22 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.5 (2026-11-30)
+
+- **quick-peek**: a card under its path is no longer covered by the
+  reply's own lines below it when the reply ends in a paragraph or a table
+  Claude Code draws itself. A card under the transcript's last line stands
+  right under it even when a table above the path is taller than one line.
+  All the lines of a path that wraps are underlined together. In Ghostty and
+  kitty the card of a picture shows the picture.
+- **image-preview**: the card of a sent prompt stands by the right prompt
+  when Claude Code draws a resumed session a block at a time (Claude Code
+  2.1.332 and later), and by a prompt that was queued while a turn ran.
+- **quotaline**: the weekly percent no longer drops by one when a session
+  reports its whole number after the server's finer one (98 after 98.6), and
+  a stale session no longer lowers it; a limit reset early still shows at
+  once.
+
 ## 0.1.4 (2026-11-27)
 
 - **Both plugins**: while a session runs tools, a card counts each tool
