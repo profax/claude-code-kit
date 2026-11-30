@@ -10,7 +10,7 @@ import type { Row } from './markdown'
 import { nameOf } from './paths'
 import { fit, forgetPictures } from './picture'
 import { forgetPlans, planOf, statOf } from './plan'
-import type { DrawnItem, Plan, Target } from './plan'
+import type { DrawnItem, Measured, Plan, Target } from './plan'
 import { Ledger, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
@@ -91,7 +91,8 @@ function copiesIn (ui: Ui, requestId: string) {
     const foot = id === requestId ? undefined : ledger.after(id).find(row => row.id === requestId)
     if (!foot) continue
     for (const card of reply.cards) {
-      if (!card.isExact) continue
+      // A card under the transcript's last line lies under the rows drawn after the reply.
+      if (card.top === undefined || !card.isExact) continue
       // From the path's line: the row's foot, and its top.
       const bottom = card.below + 1 + foot.foot
       const top = bottom - foot.rows
@@ -103,16 +104,18 @@ function copiesIn (ui: Ui, requestId: string) {
 }
 
 /**
- * The count of a reply's lines as it is drawn: the line being drawn, at the least; where a link's
- * card goes; and every link in order.
+ * The count of a reply's lines as it is drawn: the line being drawn, at the least; whether the
+ * engine has drawn Markdown of unknown height before it; where a link's card goes; and every link
+ * in order.
  */
-type Layout = { requestId: string; row: number; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
+type Layout = { requestId: string; row: number; isUnknown: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
 /**
  * A card as a row drawn after its path draws it again: where it stands against the path's line
- * (`top`, `rows`), its column from the reply's left edge, and how many lines of the reply are
- * under the path's line, which is known only when no Markdown block of the engine's follows it.
+ * (`top`, `rows`) or under the transcript (`under` lines below the reply's foot), its column from
+ * the reply's left edge, and how many lines of the reply are under the path's line, which is known
+ * unless the engine draws Markdown of unknown height both above the path and below it.
  */
-type Card = { scope: string; top: number; rows: number; left: number; width: number; title: string; source?: string; picture?: Shown; first: number; path: string; line: number; below: number; isExact: boolean }
+type Card = { scope: string; top?: number; under?: number; rows: number; left: number; width: number; title: string; source?: string; picture?: Shown; first: number; path: string; line: number; below: number; isAfterUnknown: boolean; isBeforeUnknown: boolean; isExact: boolean }
 /** A picture on a card: the PNG the terminal reads, and the cells it takes. */
 type Shown = { file: string; columns: number; rows: number }
 
@@ -202,8 +205,8 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
           const scope = scopeOf(layout.requestId, run.link, part)
           const drawn: Card = {
-            scope, top: place.top, rows: 1 + (source === undefined ? 0 : source.split('\n').length) + (picture?.rows ?? 0), left: layout.x + at + left, width: cardWidth,
-            title: card, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isExact: true
+            scope, ...('under' in place ? { under: place.under } : { top: place.top }), rows: 1 + (source === undefined ? 0 : source.split('\n').length) + (picture?.rows ?? 0), left: layout.x + at + left, width: cardWidth,
+            title: card, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isAfterUnknown: layout.isUnknown, isBeforeUnknown: false, isExact: true
           }
           layout.cards.push(drawn)
           return (
@@ -215,6 +218,18 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
       </Box>
     )
   })
+}
+
+/**
+ * The lines the engine draws paragraphs and lists in at `width`, wrapped as the plugin wraps its
+ * own (`drawRows`, `drawList`).
+ */
+function measuredRows (blocks: Measured[], width: number) {
+  const itemRows = (list: DrawnItem[], at: number): number => list.reduce((sum, item, i) => {
+    const indent = widthOf(item.marker) + 1
+    return sum + (i > 0 && item.gap > 0 ? 1 : 0) + wrap(item.runs, at - indent).length + itemRows(item.children, at - indent)
+  }, 0)
+  return blocks.reduce((sum, block, i) => sum + (i > 0 && block.gap > 0 ? 1 : 0) + (block.kind === 'paragraph' ? wrap(block.runs, width).length : itemRows(block.items, width)), 0)
 }
 
 function drawList (ui: Ui, list: DrawnItem[], width: number, targets: Target[], parts: Map<number, number>, layout: Layout): RenderElement[] {
@@ -248,8 +263,12 @@ function drawWith (ui: Ui, e: Message, plan: Plan, layout: Layout) {
     const marginTop = i > 0 && part.gap > 0 ? 1 : 0
     layout.row += marginTop
     if (part.kind === 'markdown') {
-      layout.row++
-      for (const card of layout.cards) card.isExact = false
+      const measured = part.measure && measuredRows(part.measure, width)
+      layout.row += measured ?? 1
+      if (measured === undefined) {
+        layout.isUnknown = true
+        for (const card of layout.cards) card.isBeforeUnknown = true
+      }
       return { top, cards: [], element: <Box marginTop={marginTop}><Markdown text={part.text} /></Box> }
     }
     const before = layout.cards.length
@@ -275,7 +294,8 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
   for (const { top, cards, element } of [...drawn].reverse()) {
     tail = [element, ...tail]
     if (cards.length === 0) continue
-    tail = [<Box flexDirection="column">{tail}{cards.map(card => cardBox(ui, card, { top: card.line - top + card.top, left: card.left - BULLET_COLUMNS }))}</Box>]
+    const at = (card: Card) => (card.top === undefined ? { bottom: -(card.under ?? 0) - card.rows } : { top: card.line - top + card.top })
+    tail = [<Box flexDirection="column">{tail}{cards.map(card => cardBox(ui, card, { ...at(card), left: card.left - BULLET_COLUMNS }))}</Box>]
   }
   return tail
 }
@@ -285,12 +305,16 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
 function draw (ui: Ui, e: Message, plan: Plan) {
-  const counted: Layout = { requestId: e.requestId, row: 0, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const counted: Layout = { requestId: e.requestId, row: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: 0, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, layout)
-  for (const card of layout.cards) card.below = layout.row - 1 - card.line
+  // The lines the count missed are all above the path or all below it, unless the card is inexact.
+  for (const card of layout.cards) {
+    card.below = layout.row - 1 - card.line + (card.isBeforeUnknown ? slack : 0)
+    card.isExact = !(card.isAfterUnknown && card.isBeforeUnknown)
+  }
   linked.set(e.requestId, { spots: layout.spots, slack, placed: placedOf(e.requestId, layout.spots, slack), cards: layout.cards, copied: reachOf(e.requestId) })
   return drawn
 }

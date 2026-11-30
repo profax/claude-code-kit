@@ -16,11 +16,16 @@ type Engine = EngineInterface
 /** A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines or picture. */
 export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture }
 export type DrawnItem = { marker: string; runs: Run[]; children: DrawnItem[]; gap: number }
-/** A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. */
+/**
+ * A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. A
+ * Markdown part of paragraphs and lists alone carries them as the plugin reads them, to count its
+ * lines the way the plugin wraps its own: the height of anything else the engine draws is unknown.
+ */
 export type Part =
-  | { kind: 'markdown'; text: string; gap: number }
+  | { kind: 'markdown'; text: string; gap: number; measure?: Measured[] }
   | { kind: 'paragraph'; runs: Run[]; gap: number }
   | { kind: 'list'; items: DrawnItem[]; gap: number }
+export type Measured = { kind: 'paragraph'; runs: Run[]; gap: number } | { kind: 'list'; items: DrawnItem[]; gap: number }
 /** How the plugin draws a reply: its parts, and the paths `Run.link` points into. */
 export type Plan = { parts: Part[]; targets: Target[] }
 
@@ -146,15 +151,18 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
     let part: Part = { kind: 'markdown', text: cut[i]!.text, gap: draft.gap }
     if (draft.kind === 'paragraph') {
       const runs = finish(draft.runs)
-      if (hasLink(runs)) part = { kind: 'paragraph', runs, gap: draft.gap }
+      part = hasLink(runs) ? { kind: 'paragraph', runs, gap: draft.gap } : { ...part, measure: [{ kind: 'paragraph', runs, gap: draft.gap }] }
     } else if (draft.kind === 'list') {
       const list = finishItems(draft.items)
-      if (anyLinked(list)) part = { kind: 'list', items: list, gap: draft.gap }
+      part = anyLinked(list) ? { kind: 'list', items: list, gap: draft.gap } : { ...part, measure: [{ kind: 'list', items: list, gap: draft.gap }] }
     }
     // Neighboring engine blocks go as one Markdown, with the same blank lines between them.
     const last = parts.at(-1)
-    if (part.kind === 'markdown' && last?.kind === 'markdown') last.text += '\n'.repeat(part.gap + 1) + part.text
-    else parts.push(part)
+    if (part.kind === 'markdown' && last?.kind === 'markdown') {
+      last.text += '\n'.repeat(part.gap + 1) + part.text
+      if (last.measure && part.measure) last.measure.push(...part.measure)
+      else delete last.measure
+    } else parts.push(part)
   })
   await Promise.all(targets.map(async target => {
     const code = await excerptAt($, target.path, target.stat, target.line)

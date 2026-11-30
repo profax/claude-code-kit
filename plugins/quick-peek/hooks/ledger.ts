@@ -17,9 +17,10 @@ type OnScreen = NonNullable<Transcript['props']['onScreen']>
 type Seen = { component: Transcript['component']; seen: number; drawnAt: number; isBatchPrompt: boolean; onScreen: OnScreen | null | undefined }
 /**
  * Where a path's card goes: how many lines its top is from the path's line (negative is above the
- * path) and how many of the file's lines it holds.
+ * path), or under the transcript's last line how many lines below the reply's foot, which holds
+ * however tall the engine draws its Markdown; and how many of the file's lines it holds.
  */
-export type Place = { top: number; lines: number }
+export type Place = { top: number; lines: number } | { under: number; lines: number }
 /**
  * A link in a reply: how many of the reply's lines are above it at the least, and how many of the
  * file's lines its card wants. The plugin cannot tell how tall the engine's Markdown is and counts
@@ -123,7 +124,7 @@ export class Ledger {
     const down = Math.max(0, at.last - above - slack) + (at.last < at.of - 1 ? 0 : after + free)
     // Rows drawn after the reply, and the reply's own lines below the path, paint over a card under
     // the path: the only clear room there is below the transcript's last line.
-    const under = { top: at.of - above + after, rows: Math.max(0, free - slack) }
+    const under = { after, rows: free }
     return { up, down, under }
   }
 
@@ -138,7 +139,7 @@ export class Ledger {
     const rows = 1 + spot.lines
     const room = this.roomOf(requestId, spot.above, slack)
     if (!room || room.up >= rows) return { top: -rows, lines: spot.lines }
-    if (room.under.rows >= rows) return { top: room.under.top, lines: spot.lines }
+    if (room.under.rows >= rows) return { under: room.under.after, lines: spot.lines }
     if (room.down >= rows) return { top: 1, lines: spot.lines }
     // With no room above, the row above may be the logo's.
     const isUp = room.up > 0 && room.up >= room.down
