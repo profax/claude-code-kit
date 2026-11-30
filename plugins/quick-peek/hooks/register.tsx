@@ -81,20 +81,20 @@ function redrawMoved ($: Engine, requestId: string) {
 const reachOf = (requestId: string) => JSON.stringify(ledger.after(requestId))
 
 /**
- * The cards that reach over the row `requestId`, drawn again by it: a row paints over every card
- * drawn before it, so the copy the latest row draws lies over all the text in its place. The
- * reply's own lines under a path count as such a row. Each copy stands against the row's foot.
+ * The cards of other replies that reach over the row `requestId`, drawn again by it: a row paints
+ * over every card drawn before it, so the copy the latest row draws lies over all the text in its
+ * place. Each copy stands against the row's foot.
  */
 function copiesIn (ui: Ui, requestId: string) {
   const copies: RenderElement[] = []
   for (const [id, reply] of linked) {
-    const foot = id === requestId ? { rows: Infinity, foot: 0 } : ledger.after(id).find(row => row.id === requestId)
+    const foot = id === requestId ? undefined : ledger.after(id).find(row => row.id === requestId)
     if (!foot) continue
     for (const card of reply.cards) {
       if (!card.isExact) continue
-      // From the path's line: the row's foot, and its top (for the reply itself, the line under the path).
+      // From the path's line: the row's foot, and its top.
       const bottom = card.below + 1 + foot.foot
-      const top = id === requestId ? 1 : bottom - foot.rows
+      const top = bottom - foot.rows
       if (card.top >= bottom || card.top + card.rows <= top) continue
       copies.push(cardBox(ui, card, { bottom: bottom - card.top - card.rows, left: card.left }))
     }
@@ -209,7 +209,6 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           return (
             <Box key={`card:${run.link}:${part}`} hover={{ scope }}>
               <Client key={`path:${run.link}:${part}`} module="./link.tsx" props={props} />
-              {cardBox(ui, drawn, { top: place.top, left })}
             </Box>
           )
         })}
@@ -244,24 +243,41 @@ function drawWith (ui: Ui, e: Message, plan: Plan, layout: Layout) {
   const { Box, Markdown, Text } = ui
   const width = Math.max(10, (e.viewport?.columns ?? 80) - BULLET_COLUMNS)
   const parts = new Map<number, number>()
+  const drawn = plan.parts.map((part, i) => {
+    const top = layout.row
+    const marginTop = i > 0 && part.gap > 0 ? 1 : 0
+    layout.row += marginTop
+    if (part.kind === 'markdown') {
+      layout.row++
+      for (const card of layout.cards) card.isExact = false
+      return { top, cards: [], element: <Box marginTop={marginTop}><Markdown text={part.text} /></Box> }
+    }
+    const before = layout.cards.length
+    const rows = part.kind === 'paragraph' ? drawRows(ui, wrap(part.runs, width), width, plan.targets, parts, layout) : drawList(ui, part.items, width, plan.targets, parts, layout)
+    return { top, cards: layout.cards.slice(before), element: <Box flexDirection="column" marginTop={marginTop}>{rows}</Box> }
+  })
   return (
     <Box flexDirection="row">
       <Box minWidth={BULLET_COLUMNS} flexShrink={0}>{e.props.isFirstOfReply && <Text color="text">{BULLET}</Text>}</Box>
-      <Box flexDirection="column" width={width}>
-        {plan.parts.map((part, i) => {
-          const marginTop = i > 0 && part.gap > 0 ? 1 : 0
-          layout.row += marginTop
-          if (part.kind === 'markdown') {
-            layout.row++
-            for (const card of layout.cards) card.isExact = false
-            return <Box marginTop={marginTop}><Markdown text={part.text} /></Box>
-          }
-          const drawn = part.kind === 'paragraph' ? drawRows(ui, wrap(part.runs, width), width, plan.targets, parts, layout) : drawList(ui, part.items, width, plan.targets, parts, layout)
-          return <Box flexDirection="column" marginTop={marginTop}>{drawn}</Box>
-        })}
-      </Box>
+      <Box flexDirection="column" width={width}>{withCards(ui, drawn)}</Box>
     </Box>
   )
+}
+
+/**
+ * The parts of a reply with each card after every part from its path's on, so it lies over them:
+ * a row paints over every card drawn before it. It stands against the top of its path's part,
+ * where the count of lines is exact even under the engine's Markdown of unknown height.
+ */
+function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: RenderElement }[]) {
+  const { Box } = ui
+  let tail: RenderElement[] = []
+  for (const { top, cards, element } of [...drawn].reverse()) {
+    tail = [element, ...tail]
+    if (cards.length === 0) continue
+    tail = [<Box flexDirection="column">{tail}{cards.map(card => cardBox(ui, card, { top: card.line - top + card.top, left: card.left - BULLET_COLUMNS }))}</Box>]
+  }
+  return tail
 }
 
 /**
