@@ -21,6 +21,7 @@ const BINARY = '/project/app/target/release/app'
 const WIN_SETUP = 'C:\\Users\\ana\\setup.exe'
 const ENV = '/project/app/.env'
 const PHOTO = '/Users/ana/Pictures/avatar.jpg'
+const PAPER = '/Users/ana/Documents/invoice.pdf'
 const CODE = ['import { run } from \'./run\'', '', '// Starts it', 'export async function start (port: number) {', '  const server = await run(port)', '  return server', '}', ''].join('\n')
 const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 
@@ -36,7 +37,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   mock.env(on, { ...(isWindows ? { USERPROFILE: WIN_HOME, OS: 'Windows_NT' } : { HOME: '/Users/ana' }), ...(platform === 'wsl' && { WSL_DISTRO_NAME: 'Ubuntu' }), ...env })
   const there: Record<string, 'file' | 'dir'> = isWindows
     ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file' }
-    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file' }
+    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [PAPER]: 'file' }
   const root = isWindows ? WIN_ROOT : '/project/app'
   const runs: string[][] = []
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -468,6 +469,24 @@ test('in Ghostty the card of a picture shows the picture under its name, shrunk 
   // A portrait 600 by 800 in cells twice as tall as wide: 12 rows take 18 columns.
   expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: png, format: 'png' }, columns: 18, rows: 12 } })
 })
+
+for (const platform of ['macos', 'linux'] as const) {
+  test(`in Ghostty the card of a PDF shows its first page, on ${platform} by ${platform === 'macos' ? 'sips' : 'pdftoppm'}`, async ($, on) => {
+    const w = world(on, { platform, env: { TERM_PROGRAM: 'ghostty' } })
+    await startSession($)
+    const ui = await reply($, `Saved: ${PAPER}`)
+    await w.clock.settle()
+    const image = (await ui.find({ type: 'Image' })) as { props: { source: { file: string } } } | undefined
+    const png = image?.props.source.file ?? ''
+    expect(png).toMatch(/^\/tmp\/claude-501\/quick-peek\/\d+\.png$/)
+    expect(w.runs).toContainEqual(platform === 'macos'
+      ? ['sips', '-s', 'format', 'png', '-Z', '800', PAPER, '--out', png]
+      : ['pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', '800', PAPER, png.slice(0, -'.png'.length)])
+    // Ghostscript, which ImageMagick hands a PDF to, is not run on what a reply names.
+    expect(w.runs.filter(argv => argv[0] === 'magick' || argv[0] === 'convert')).toEqual([])
+    expect(await ui.find({ type: 'Text', text: /invoice\.pdf · 12\.0 MB · / })).toBeDefined()
+  })
+}
 
 test('a picture keeps a card without the picture where the terminal draws none', async ($, on) => {
   const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'Apple_Terminal' } })
