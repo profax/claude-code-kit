@@ -653,3 +653,19 @@ fn social_preview_png_is_made_from_the_current_page() {
         "{SOCIAL_PAGE} changed after {SOCIAL_PNG}: make the PNG again and upload it"
     );
 }
+
+/// A version published days ago may be malicious or broken: Dependabot waits
+/// a week before it proposes one, in every ecosystem it watches.
+#[test]
+fn dependabot_waits_a_week_before_a_new_version() {
+    let config = read(".github/dependabot.yml");
+    let entries: Vec<&str> = config.split("- package-ecosystem:").skip(1).collect();
+    assert!(!entries.is_empty(), "no package-ecosystem entry found");
+    for entry in entries {
+        let ecosystem = entry.lines().next().unwrap_or_default().trim();
+        assert!(
+            entry.contains("\n    cooldown:\n      default-days: 7\n"),
+            "{ecosystem}: no cooldown of 7 days"
+        );
+    }
+}
