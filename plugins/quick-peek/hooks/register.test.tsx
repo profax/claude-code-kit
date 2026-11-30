@@ -263,6 +263,20 @@ test('a path a row cannot hold is drawn in parts, each its own link', async ($, 
   expect(await ui.find({ key: 'path:0:1' })).toMatchObject({ props: { props: { label: 'videos/borrador.mp4', path: VIDEO } } })
 })
 
+test('the parts of a path are underlined together while the pointer is on any of them', async ($, on) => {
+  world(on)
+  await startSession($)
+  const ui = await reply($, `Listo: ${VIDEO}`, { ...SCREEN, columns: 22 })
+  type Drawn = { type: string; props: { underline?: boolean }; hover?: { scope?: string } }
+  const first = (await ui.drawn({ in: 'path:0:0' })) as Drawn
+  const second = (await ui.drawn({ in: 'path:0:1' })) as Drawn
+  expect(first).toMatchObject({ type: 'Text', hover: { underline: true } })
+  expect(first.hover?.scope).toBeDefined()
+  expect(first.hover).toEqual(second.hover)
+  // Neither is underlined of its own accord.
+  expect(first.props.underline).not.toBe(true)
+})
+
 test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
   const w = world(on)
   await startSession($)
