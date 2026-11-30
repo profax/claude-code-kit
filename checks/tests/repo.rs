@@ -550,3 +550,20 @@ fn every_archive_carries_its_provenance() {
         );
     }
 }
+
+/// A version published days ago may be malicious or broken: Dependabot waits
+/// a week before it proposes one, in every ecosystem it watches.
+#[test]
+fn dependabot_waits_a_week_before_a_new_version() {
+    let config = std::fs::read_to_string(root().join(".github/dependabot.yml"))
+        .expect("the Dependabot configuration is readable");
+    let entries: Vec<&str> = config.split("- package-ecosystem:").skip(1).collect();
+    assert!(!entries.is_empty(), "no package-ecosystem entry found");
+    for entry in entries {
+        let ecosystem = entry.lines().next().unwrap_or_default().trim();
+        assert!(
+            entry.contains("\n    cooldown:\n      default-days: 7\n"),
+            "{ecosystem}: no cooldown of 7 days"
+        );
+    }
+}
