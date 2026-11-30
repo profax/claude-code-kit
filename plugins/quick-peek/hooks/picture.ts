@@ -1,7 +1,7 @@
 // A picture a reply names is shown on its card where the terminal draws pictures (Ghostty and
 // kitty): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
-// sips on macOS or by ImageMagick. Elsewhere, and until it is written, the card shows the name,
-// size and age alone.
+// sips on macOS or by ImageMagick. A PDF shows its first page, written by sips on macOS or by
+// pdftoppm. Elsewhere, and until it is written, the card shows the name, size and age alone.
 import type { EngineInterface, FsStat } from 'claude-code'
 
 import { nameOf } from './paths'
@@ -12,7 +12,7 @@ type Engine = EngineInterface
 /** A picture as the terminal draws it: the PNG written of it, and that PNG's size in pixels. */
 export type Picture = { file: string; width: number; height: number }
 
-const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif'.split(' '))
+const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif pdf'.split(' '))
 // The longer side written, in pixels: a card is at most a hundred columns wide.
 const SIDE = 800
 // A larger file is left alone: reading it would keep the machine busy for a card.
@@ -37,12 +37,17 @@ export function forgetPictures () {
   folder = undefined
 }
 
-/** Whether the file is a picture by its name. */
-export const isPicture = (path: string) => {
+/** The file's extension in lower case, or '' where its name has none. */
+function extensionOf (path: string) {
   const name = nameOf(path).toLowerCase()
   const dot = name.lastIndexOf('.')
-  return dot > 0 && EXTENSIONS.has(name.slice(dot + 1))
+  return dot > 0 ? name.slice(dot + 1) : ''
 }
+
+/** Whether the file is a picture by its name; a PDF is one, shown by its first page. */
+export const isPicture = (path: string) => EXTENSIONS.has(extensionOf(path))
+
+const isPdf = (path: string) => extensionOf(path) === 'pdf'
 
 /**
  * Whether the terminal draws pictures from a file: Ghostty and kitty. Inside tmux their variables
@@ -75,11 +80,16 @@ function sizeOfPng (bytes: Uint8Array) {
 async function write ($: Engine, path: string): Promise<Picture | null> {
   const system = await systemOf($)
   if (system === 'windows') return null
-  const out = `${await folderOf($)}/${++written}.png`
+  const base = `${await folderOf($)}/${++written}`
+  const out = `${base}.png`
   const readers = [
     ...(system === 'macos' ? [['sips', '-s', 'format', 'png', '-Z', String(SIDE), path, '--out', out]] : []),
-    // `[0]`: the first frame of an animation, or the first page of a TIFF.
-    ...['magick', 'convert'].map(name => [name, ...LIMITS, `${path}[0]`, '-resize', `${SIDE}x${SIDE}>`, `PNG:${out}`])
+    // ImageMagick hands a PDF to Ghostscript, which is not run on a file a reply names; pdftoppm
+    // writes `<base>.png` of the first page alone.
+    ...(isPdf(path)
+      ? [['pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', String(SIDE), path, base]]
+      // `[0]`: the first frame of an animation, or the first page of a TIFF.
+      : ['magick', 'convert'].map(name => [name, ...LIMITS, `${path}[0]`, '-resize', `${SIDE}x${SIDE}>`, `PNG:${out}`]))
   ]
   for (const argv of readers) {
     if ((await $.process.run(argv).catch(() => undefined))?.exitCode !== 0) continue
