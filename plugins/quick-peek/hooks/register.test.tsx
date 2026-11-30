@@ -311,12 +311,15 @@ test('each path carries a card the terminal reveals over it', async ($, on) => {
 type Shown = { first: number; last: number; of: number }
 const shownAt = ($: Engine, requestId: string, text: string, onScreen: Shown, viewport = SCREEN) =>
   $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true, onScreen }, viewport })
-/** The card's rows from its path's row (negative above it), title and lines of code. */
+/**
+ * The card's rows from its path's row (negative above it), title and lines of code; a card set
+ * against the reply's foot is counted from the path's row in a reply one line tall.
+ */
 async function cardRows (ui: Awaited<ReturnType<typeof shownAt>>) {
   const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
   const code = await ui.find({ type: 'Code' })
   const lines = code ? String(code.props.source).split('\n').length : 0
-  const top = card.props.top as number
+  const top = (card.props.top as number | undefined) ?? 1 - (card.props.bottom as number) - 1 - lines
   return { top, bottom: top + 1 + lines, lines }
 }
 
@@ -385,6 +388,30 @@ test('a card under its path lies over the reply\'s own lines below it, the engin
   // From the top of the path's paragraph, the blank line before it included: the card's title on
   // the line under the path, whatever height the engine gave the table above.
   expect(order[card]!.props).toMatchObject({ top: 2, left: 0 })
+})
+
+test('a card under the transcript stands against the reply\'s foot, whatever height the engine gave a table above the path', async ($, on) => {
+  // The engine draws the table in three lines, the plugin counts it as one: counted from the path,
+  // the card stood two lines below the transcript's last.
+  world(on)
+  await startSession($)
+  const ui = await shownAt($, 'a-1', '| a | b |\n|---|---|\n| 1 | 2 |\n\nMira src/app.ts', { first: 0, last: 4, of: 5 })
+  const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
+  expect(card.props.top).toBeUndefined()
+  // Its 8 rows right under the reply's foot.
+  expect(card.props.bottom).toBe(-8)
+})
+
+test('a row drawn after a reply draws its card again when the engine draws a table above the path and a paragraph under it', async ($, on) => {
+  // The paragraph is drawn by the engine but counted by the plugin, as it wraps its own: all the
+  // lines the plugin did not count are the table's, above the path.
+  world(on)
+  await startSession($)
+  await shownAt($, 'a-1', '| a | b |\n|---|---|\n| 1 | 2 |\n\nMira src/app.ts\n\nY nada más.', { first: 2, last: 6, of: 7 })
+  const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 29, of: 30 })
+  const copy = (await below.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')
+  // The path two lines over the reply's foot, the card's 8 rows from the line under it.
+  expect(copy?.props.bottom).toBe(30 + 2 + 1 - 1 - 8)
 })
 
 test('as the rows above scroll away, a card that no longer fits over its path is drawn again shorter', async ($, on) => {
