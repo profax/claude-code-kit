@@ -750,7 +750,8 @@ fn cleared_subscription_session_adds_nothing_to_the_day() {
     session["cost"]["total_cost_usd"] = json!(10.53);
     home.line(&session);
     let cleared = paid_session("b", 10.53);
-    assert!(!home.line(&cleared).contains("today"));
+    let line = home.line(&cleared);
+    assert!(!line.contains('$'), "{line}");
     assert!(!home.line(&paid_session("c", 0.0)).contains("today"));
 }
 
