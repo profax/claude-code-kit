@@ -3,6 +3,12 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.9 (2026-12-02)
+
+- **quotaline**: empty files `limits.json.<number>` no longer pile up in
+  the cache folder: a write Claude Code stopped midway leaves one, and the
+  next write removes it.
+
 ## 0.1.8 (2026-12-02)
 
 - **quotaline**: a session's own cost shows only once it spends: after
