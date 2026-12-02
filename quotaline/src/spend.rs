@@ -16,7 +16,10 @@ fn session(event: &Value) -> Option<String> {
 /// Adds to `day` what the session has spent since its last call. The day is
 /// built from these additions, not from session totals: a session outlives a
 /// day, and a cost lower than the last one means Claude Code started counting
-/// the session from zero.
+/// the session from zero. The first cost of a session never seen is where it
+/// starts, not spending: after /clear or on resume the session has a new id,
+/// its cost carries what the process spent before, and a subscription
+/// session has no limits in its data until its next response.
 pub fn tally(kept: &mut Value, event: &Value, day: &str, now: i64) {
     let spend = crate::object(&mut kept["spend"]);
     if spend["day"] != day {
@@ -33,10 +36,16 @@ pub fn tally(kept: &mut Value, event: &Value, day: &str, now: i64) {
     ) else {
         return;
     };
-    let last = spend["sessions"][id]["cost"].as_f64().unwrap_or(0.0);
-    let added = if cost < last { cost } else { cost - last };
+    let last = spend["sessions"][id]["cost"].as_f64();
+    let added = match last {
+        None => 0.0,
+        Some(last) if cost < last => cost,
+        Some(last) => cost - last,
+    };
     if added > 0.0 {
         spend["total"] = json!(spend["total"].as_f64().unwrap_or(0.0) + added);
+    }
+    if added > 0.0 || last.is_none() {
         crate::object(&mut spend["sessions"])[id] = json!({"cost": cost, "seen": now});
     }
 }
