@@ -141,9 +141,14 @@ fn lock_file(path: &std::path::Path) -> Option<fs::File> {
 
 /// Writes the store to `path` through a new file and a rename: another
 /// session never reads half a file, and a file made anew is never one a
-/// link points at. Returns whether it worked.
-fn save(path: &std::path::Path, kept: &Value) -> bool {
+/// link points at. Returns whether it worked. While `locked`, no other
+/// session is writing: the new files of writes Claude Code stopped midway
+/// are removed.
+fn save(path: &std::path::Path, kept: &Value, locked: bool) -> bool {
     use std::io::Write as _;
+    if locked {
+        remove_left(path);
+    }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}", std::process::id()));
     let tmp = PathBuf::from(tmp);
@@ -158,6 +163,24 @@ fn save(path: &std::path::Path, kept: &Value) -> bool {
         let _ = fs::remove_file(&tmp);
     }
     written.is_ok()
+}
+
+/// Removes the files `path` followed by a dot and a process number.
+fn remove_left(path: &std::path::Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = entry.file_name();
+        let left = file.to_string_lossy();
+        if left
+            .strip_prefix(&prefix)
+            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Reads the session's data from stdin and prints the line.
@@ -201,7 +224,9 @@ fn line() {
     }
     let mut saved = lock.is_some();
     if kept != before {
-        saved &= path.as_ref().is_some_and(|path| save(path, &kept));
+        saved &= path
+            .as_ref()
+            .is_some_and(|path| save(path, &kept, lock.is_some()));
     }
     let money = if paid {
         spend::shown(&kept, &event)
