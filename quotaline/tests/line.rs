@@ -657,6 +657,8 @@ fn paid_session(session: &str, usd: f64) -> Value {
 #[test]
 fn api_key_session_shows_what_it_spent() {
     let home = Home::new();
+    // a session starts at nothing: its first cost is where it starts
+    home.line(&paid_session("a", 0.0));
     assert_eq!(home.line(&paid_session("a", 1.238)), "$1.24 · Opus 5.5");
     assert_eq!(home.line(&paid_session("a", 12.4)), "$12.40 · Opus 5.5");
     // a new session has spent nothing before its first response: only the day shows
@@ -669,6 +671,8 @@ fn api_key_session_shows_what_it_spent() {
 #[test]
 fn day_total_adds_up_sessions() {
     let home = Home::new();
+    home.line(&paid_session("a", 0.0));
+    home.line(&paid_session("b", 0.0));
     // one session in the day: the day's total would repeat its cost
     assert_eq!(home.line(&paid_session("a", 1.238)), "$1.24 · Opus 5.5");
     assert_eq!(
@@ -712,6 +716,7 @@ fn session_over_midnight_counts_only_what_it_added_today() {
 fn session_counted_from_zero_again_adds_all_of_it() {
     // Claude Code started counting the session from zero: the earlier 5 dollars stay in the day
     let home = Home::new();
+    home.line(&paid_session("a", 0.0));
     home.line(&paid_session("a", 5.0));
     assert_eq!(
         home.line(&paid_session("a", 0.5)),
@@ -733,6 +738,34 @@ fn subscription_session_adds_nothing_to_the_day() {
         .remove("rate_limits");
     assert!(!home.line(&session).contains("today"));
     assert_eq!(home.line(&paid_session("b", 1.0)), "$1.00 · Opus 5.5");
+}
+
+#[test]
+fn cleared_subscription_session_adds_nothing_to_the_day() {
+    // After /clear the session has a new id, its cost carries what the
+    // process has spent, and its data has no limits until its next response
+    let home = Home::new();
+    let reset = Timestamp::now().as_second() + 3 * 86_400;
+    let mut session = event("a", 1000, 5.0, reset);
+    session["cost"]["total_cost_usd"] = json!(10.53);
+    home.line(&session);
+    let cleared = paid_session("b", 10.53);
+    assert!(!home.line(&cleared).contains("today"));
+    assert!(!home.line(&paid_session("c", 0.0)).contains("today"));
+}
+
+#[test]
+fn cleared_api_key_session_counts_only_what_it_adds() {
+    let home = Home::new();
+    home.line(&paid_session("a", 0.0));
+    home.line(&paid_session("a", 2.0));
+    home.line(&paid_session("c", 0.0));
+    home.line(&paid_session("c", 1.0));
+    home.line(&paid_session("b", 2.0));
+    assert_eq!(
+        home.line(&paid_session("b", 2.5)),
+        "$2.50 · today $3.50 · Opus 5.5"
+    );
 }
 
 #[test]
@@ -863,7 +896,10 @@ fn sessions_calling_at_once_lose_nothing() {
     std::thread::scope(|scope| {
         for n in 0..12 {
             let home = &home;
-            scope.spawn(move || home.line(&paid_session(&format!("s{n}"), 1.0)));
+            scope.spawn(move || {
+                home.line(&paid_session(&format!("s{n}"), 0.0));
+                home.line(&paid_session(&format!("s{n}"), 1.0))
+            });
         }
     });
     assert_eq!(
