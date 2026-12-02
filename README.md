@@ -224,7 +224,10 @@ one gets itself.
 
 A session billed by API key shows its cost and, next to it, the day's total
 for all such sessions of the profile on the machine, as in `$0.50 · today $1.74`. The total
-is left out while it equals the session's cost. Both are Claude Code's
+is left out while it equals the session's cost. Both count from the moment
+the line first sees the session: after `/clear` or on resume Claude Code
+carries the process's earlier cost into the new session, and the line shows
+nothing of it until the session spends more. Both are Claude Code's
 estimates at list prices, not an invoice. Such a session spends none of a
 subscription, so once it has its first response the line leaves out the
 limits of any subscription login on the machine.

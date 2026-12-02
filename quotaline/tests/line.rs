@@ -737,6 +737,7 @@ fn subscription_session_adds_nothing_to_the_day() {
         .expect("event")
         .remove("rate_limits");
     assert!(!home.line(&session).contains("today"));
+    home.line(&paid_session("b", 0.0));
     assert_eq!(home.line(&paid_session("b", 1.0)), "$1.00 · Opus 5.5");
 }
 
@@ -779,6 +780,7 @@ fn api_key_session_shows_no_subscription_limits() {
     home.keep(&json!({"scoped": [{"name": "Fable", "used_percentage": 64.0}]}));
     let reset = Timestamp::now().as_second() + 3 * 86_400;
     home.line(&event("a", 1000, 5.0, reset));
+    home.line(&paid_session("b", 0.0));
     assert_eq!(home.line(&paid_session("b", 1.0)), "$1.00 · Opus 5.5");
 }
 
@@ -816,6 +818,7 @@ fn store_of_any_shape_still_gives_a_line() {
         assert_eq!(week(&line), "5%", "{kept} {line}");
         let home = Home::new();
         home.keep(&kept);
+        home.line(&paid_session("new", 0.0));
         let line = home.line(&paid_session("new", 1.238));
         assert!(line.starts_with("$1.24 · "), "{kept} {line}");
         assert!(line.ends_with("Opus 5.5"), "{kept} {line}");
@@ -874,8 +877,8 @@ fn failed_store_write_leaves_no_file_behind() {
     let home = Home::new();
     fs::create_dir_all(home.store().join("in the way")).expect("a directory in the way");
     assert_eq!(
-        home.line(&paid_session("a", 1.238)),
-        "$1.24 · Opus 5.5 · can't write cache"
+        home.line(&paid_session("a", 0.0)),
+        "Opus 5.5 · can't write cache"
     );
     let left: Vec<String> = fs::read_dir(home.store().parent().expect("store directory"))
         .expect("store directory")

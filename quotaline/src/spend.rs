@@ -7,10 +7,15 @@ use serde_json::{Value, json};
 
 use crate::render::dim;
 
-/// The session's cost in dollars; nothing below half a cent.
-fn session(event: &Value) -> Option<String> {
+/// The session's cost in dollars, once it has spent half a cent since its
+/// start: the cost it brought from before is shown with its first spending.
+fn session(kept: &Value, event: &Value) -> Option<String> {
     let usd = event["cost"]["total_cost_usd"].as_f64()?;
-    (usd >= 0.005).then(|| format!("${usd:.2}"))
+    let id = event["session_id"].as_str().unwrap_or("");
+    let from = kept["spend"]["sessions"][id]["from"]
+        .as_f64()
+        .unwrap_or(0.0);
+    (usd >= 0.005 && usd - from >= 0.005).then(|| format!("${usd:.2}"))
 }
 
 /// Adds to `day` what the session has spent since its last call. The day is
@@ -37,16 +42,20 @@ pub fn tally(kept: &mut Value, event: &Value, day: &str, now: i64) {
         return;
     };
     let last = spend["sessions"][id]["cost"].as_f64();
-    let added = match last {
-        None => 0.0,
-        Some(last) if cost < last => cost,
-        Some(last) => cost - last,
+    let (added, from) = match last {
+        None => (0.0, cost),
+        Some(last) if cost < last => (cost, 0.0),
+        Some(last) => (
+            cost - last,
+            spend["sessions"][id]["from"].as_f64().unwrap_or(0.0),
+        ),
     };
     if added > 0.0 {
         spend["total"] = json!(spend["total"].as_f64().unwrap_or(0.0) + added);
     }
     if added > 0.0 || last.is_none() {
-        crate::object(&mut spend["sessions"])[id] = json!({"cost": cost, "seen": now});
+        crate::object(&mut spend["sessions"])[id] =
+            json!({"cost": cost, "seen": now, "from": from});
     }
 }
 
@@ -55,7 +64,7 @@ pub fn tally(kept: &mut Value, event: &Value, day: &str, now: i64) {
 pub fn shown(kept: &Value, event: &Value) -> Vec<String> {
     let cost = event["cost"]["total_cost_usd"].as_f64().unwrap_or(0.0);
     let day = kept["spend"]["total"].as_f64().unwrap_or(0.0);
-    let mut parts: Vec<String> = session(event).into_iter().collect();
+    let mut parts: Vec<String> = session(kept, event).into_iter().collect();
     if day >= 0.005 && (day - cost).abs() >= 0.005 {
         parts.push(format!("{} ${day:.2}", dim("today")));
     }
@@ -68,10 +77,10 @@ mod tests {
 
     #[test]
     fn spent_in_dollars() {
-        let cost = |usd: f64| session(&json!({"cost": {"total_cost_usd": usd}}));
+        let cost = |usd: f64| session(&json!({}), &json!({"cost": {"total_cost_usd": usd}}));
         assert_eq!(cost(1.238).unwrap(), "$1.24");
         assert_eq!(cost(0.005).unwrap(), "$0.01");
         assert!(cost(0.004).is_none());
-        assert!(session(&json!({})).is_none());
+        assert!(session(&json!({}), &json!({})).is_none());
     }
 }
