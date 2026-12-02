@@ -385,15 +385,25 @@ fn keychain_home(api: &str) -> (Home, std::ffi::OsString) {
 }
 
 /// Puts a `security` program running the shell `script` first on the
-/// returned PATH.
+/// returned PATH. It is run once before it is returned: macOS checks a new
+/// program on its first start, which on a busy machine takes longer than
+/// the program waits for the keychain.
 #[cfg(target_os = "macos")]
 fn fake_security(home: &Home, script: &str) -> std::ffi::OsString {
     use std::os::unix::fs::PermissionsExt as _;
     let bin = home.path().join("bin");
     fs::create_dir_all(&bin).expect("bin folder");
     let security = bin.join("security");
-    fs::write(&security, format!("#!/bin/sh\n{script}")).expect("security");
+    fs::write(
+        &security,
+        format!("#!/bin/sh\n[ -n \"$WARM_UP\" ] && exit 0\n{script}"),
+    )
+    .expect("security");
     fs::set_permissions(&security, fs::Permissions::from_mode(0o755)).expect("security");
+    Command::new(&security)
+        .env("WARM_UP", "1")
+        .status()
+        .expect("security starts");
     let mut path = bin.into_os_string();
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -503,6 +513,11 @@ fn keychain_that_waits_does_not_hold_the_line() {
     let home = Home::new();
     fs::create_dir_all(home.path().join("Library/Keychains")).expect("keychain folder");
     let path = fake_security(&home, "sleep 10\n");
+    // the program is new too: its first start would count macOS's check
+    Command::new(env!("CARGO_BIN_EXE_quotaline"))
+        .arg("-V")
+        .output()
+        .expect("the program starts");
     let started = std::time::Instant::now();
     let line = home.line_with(&limits_event("a"), &[("PATH", path.as_os_str())]);
     assert_eq!(percent(&line, "5h"), "40%", "{line}");
