@@ -3,6 +3,12 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.8 (2026-12-02)
+
+- **quotaline**: a session's own cost shows only once it spends: after
+  `/clear` a subscription session no longer shows the process's earlier
+  cost before its next response.
+
 ## 0.1.7 (2026-12-02)
 
 - **quotaline**: a session's first cost is where it starts, not spending.
