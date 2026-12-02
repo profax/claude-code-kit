@@ -910,6 +910,26 @@ fn failed_store_write_leaves_no_file_behind() {
 }
 
 #[test]
+fn files_left_by_a_killed_write_are_removed() {
+    // Claude Code stops a status line that takes too long: one stopped
+    // between making its new store and renaming it leaves that file behind
+    let home = Home::new();
+    home.keep(&json!({}));
+    let dir = home.store().parent().expect("store directory").to_owned();
+    for name in ["limits.json.4242", "limits.json.77", "limits.json.x", "notes.json.5"] {
+        fs::write(dir.join(name), "").expect("a file");
+    }
+    home.line(&paid_session("a", 0.0));
+    let mut left: Vec<String> = fs::read_dir(&dir)
+        .expect("store directory")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".json."))
+        .collect();
+    left.sort();
+    assert_eq!(left, ["limits.json.x", "notes.json.5"]);
+}
+
+#[test]
 fn sessions_calling_at_once_lose_nothing() {
     let home = Home::new();
     std::thread::scope(|scope| {
