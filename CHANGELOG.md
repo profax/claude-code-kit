@@ -3,6 +3,14 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.7 (2026-12-02)
+
+- **quotaline**: a session's first cost is where it starts, not spending.
+  After `/clear` or on resume a session gets a new id while its cost still
+  carries what the process spent before: a subscription session no longer
+  shows that cost as `today $…` before its next response, and a session
+  billed by API key no longer counts it twice.
+
 ## 0.1.6 (2026-11-30)
 
 - **quick-peek**: in Ghostty and kitty the card of a PDF shows its first
