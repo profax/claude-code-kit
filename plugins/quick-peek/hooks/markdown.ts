@@ -27,6 +27,9 @@ const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:(\s+)(.*))?$/
 const HTML = /^ {0,3}<\/?[a-zA-Z]/
+// The addresses the engine's Markdown links on its own: bare in the text, or alone in a code span.
+const ADDRESS = /^https?:\/\/[^\s<>`]+/i
+const WHOLE_ADDRESS = /^https?:\/\/[^\s<>`]+$/i
 
 const isBlank = (line: string) => line.trim() === ''
 /** What kind of list a marker opens: its bullet, or an ordered list's delimiter. */
@@ -186,6 +189,20 @@ export function markerOf (item: Item, depth: number) {
   return `${level === 0 ? item.number : level === 1 ? LETTERS(item.number) : roman(item.number)}.`
 }
 
+/**
+ * A bare address without what a sentence puts after it, as GitHub's Markdown cuts it: closing
+ * punctuation, and a closing parenthesis the address did not open.
+ */
+function trimAddress (address: string): string {
+  let end = address.length
+  for (;;) {
+    const last = address[end - 1]!
+    if ('?!.,:*_~\'"'.includes(last)) end -= 1
+    else if (last === ')' && [...address.slice(0, end)].filter(c => c === ')').length > [...address.slice(0, end)].filter(c => c === '(').length) end -= 1
+    else return address.slice(0, end)
+  }
+}
+
 /** The inline runs of a paragraph's markdown: code spans, emphasis, strikes, links; a hard break as `\n`. */
 export function inline (source: string, style: Style = {}): Run[] {
   const runs: Run[] = []
@@ -219,7 +236,7 @@ export function inline (source: string, style: Style = {}): Run[] {
       if (close) {
         let code = source.slice(i + ticks.length, i + ticks.length + close.index).replace(/\n/g, ' ')
         if (/^ .*[^ ].* $/.test(code)) code = code.slice(1, -1)
-        emit([{ text: code, style: { ...style, code: true } }])
+        emit([{ text: code, style: { ...style, code: true, ...(WHOLE_ADDRESS.test(code) && { href: code }) } }])
         i += ticks.length * 2 + close.index
         continue
       }
@@ -239,6 +256,13 @@ export function inline (source: string, style: Style = {}): Run[] {
     if (auto) {
       emit([{ text: auto[1]!, style: { ...style, href: auto[1]! } }])
       i += auto[0].length
+      continue
+    }
+    const bare = /[a-z0-9]/i.test(source[i - 1] ?? ' ') ? null : ADDRESS.exec(rest)
+    if (bare) {
+      const address = trimAddress(bare[0])
+      emit([{ text: address, style: { ...style, href: address } }])
+      i += address.length
       continue
     }
     if (c === '*' || c === '_' || c === '~') {
