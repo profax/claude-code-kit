@@ -30,7 +30,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * are there, the programs it runs (those in `failing` exit 1), what the engine draws, and the lines
  * the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux' }: { env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl' } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [] }: { env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -50,7 +50,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     runs.push([...e.argv])
-    const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : ''
+    const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : e.argv.join(' ') === 'claude plugin list --json' ? JSON.stringify(plugins) : ''
     return { value: { exitCode: failing.includes(e.argv[0]!) ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   // A host that is not Windows takes a Windows path for a relative one and puts its own working
@@ -331,6 +331,53 @@ test('a file address is a link to its path whichever way it is written, and a cl
   await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
   await w.clock.settle()
   expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${VIDEO}`)
+})
+
+/** Answers the plugin's questions with `answer`, and keeps them. */
+function answering (on: On, answer: string) {
+  const asked: string[] = []
+  on('tool.call', ($, e, next) => {
+    if (e.tool !== 'AskUserQuestion') return next(e)
+    const question = (e.input as { questions: { question: string }[] }).questions[0]!.question
+    asked.push(question)
+    return { value: { questions: (e.input as { questions: unknown[] }).questions, answers: { [question]: answer } } }
+  })
+  return asked
+}
+
+const OTHER = { id: 'quick-peek@better-claude', scope: 'user', enabled: true }
+const OURS = { id: 'quick-peek@claude-code-kit', scope: 'user', enabled: true }
+
+test('another plugin of the same name is named to the user, and goes on their yes', async ($, on) => {
+  const w = world(on, { plugins: [OURS, OTHER, { id: 'image-preview@better-claude', scope: 'user', enabled: true }] })
+  mock.store(on)
+  const asked = answering(on, 'Remove the other')
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('quick-peek@better-claude')
+  expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'quick-peek@better-claude', '--scope', 'user'])
+})
+
+test('a plugin the user keeps beside this one is not asked about again', async ($, on) => {
+  const w = world(on, { plugins: [OURS, OTHER] })
+  mock.store(on, { 'conflicts.kept': ['quick-peek@better-claude'] })
+  const asked = answering(on, 'Remove the other')
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toEqual([])
+  expect(w.runs.find(argv => argv[1] === 'plugin' && argv[2] === 'uninstall')).toBeUndefined()
+})
+
+test('keeping both is remembered; a disabled plugin of the same name is no conflict', async ($, on) => {
+  const w = world(on, { plugins: [OURS, OTHER, { id: 'quick-peek@elsewhere', scope: 'project', enabled: false }] })
+  mock.store(on)
+  const asked = answering(on, 'Keep both')
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(await $.store.get('conflicts.kept')).toEqual(['quick-peek@better-claude'])
+  expect(w.runs.find(argv => argv[1] === 'plugin' && argv[2] === 'uninstall')).toBeUndefined()
 })
 
 test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
