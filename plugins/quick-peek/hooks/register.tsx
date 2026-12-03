@@ -1,6 +1,6 @@
 // The paths in a reply become links: under the pointer the terminal shows a card by the path (name,
 // size, age, and for code its first lines), a click shows the path in the file manager, and with
-// Alt opens it, unless it is a program or a script. Terminal only. Based on quick-peek from
+// Alt opens it, unless it is a program or a script; a `file:` address the other way round. Terminal only. Based on quick-peek from
 // better-claude (MIT, ../LICENSE), without its windows.
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
@@ -191,7 +191,7 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const part = parts.get(run.link) ?? 0
           parts.set(run.link, part + 1)
           const target = targets[run.link]!
-          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), scope: scopeOf(layout.requestId, run.link, -1), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
+          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), scope: scopeOf(layout.requestId, run.link, -1), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
           // The terminal opens the card itself while the pointer is on the path, moved left far
           // enough to end inside the reply. A card that does not fit the screen it shifts whole,
           // onto the path itself: so `placeOf` picks where the card goes.
@@ -354,10 +354,10 @@ function swap (drawn: RenderElement, mine: RenderElement): RenderElement {
   return isSwapped ? out : mine
 }
 
-/** Shows the path in the file manager, or with Alt opens it, unless it is a program or a script. */
-async function reveal ($: Engine, path: string, isAlt: boolean) {
+/** Opens the path when `isOpen`, unless it is a program or a script, else shows it in the file manager. */
+async function reveal ($: Engine, path: string, isOpen: boolean) {
   // A program or a script is shown, not run: a reply may name one Claude has not been asked for.
-  const isOpening = isAlt && !isRunnable(path, (await statOf($, path))?.kind)
+  const isOpening = isOpen && !isRunnable(path, (await statOf($, path))?.kind)
   await show($, path, !isOpening)
 }
 
@@ -389,8 +389,9 @@ export const register: Register = (on) => {
   on('ui.message', async ($, e, next) => {
     const result = await next(e)
     if (!e.element.startsWith('path:')) return result
-    const data = e.data as { path?: unknown; isClicked?: unknown; isAlt?: unknown } | null
-    if (typeof data?.path === 'string' && data.isClicked === true) void reveal($, data.path, data.isAlt === true)
+    const data = e.data as { path?: unknown; isClicked?: unknown; isAlt?: unknown; isAddress?: unknown } | null
+    // An address is written to be opened: a click opens it, an alt-click shows it.
+    if (typeof data?.path === 'string' && data.isClicked === true) void reveal($, data.path, (data.isAlt === true) !== (data.isAddress === true))
     return result
   })
 

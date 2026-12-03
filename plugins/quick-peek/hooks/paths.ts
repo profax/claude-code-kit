@@ -3,8 +3,11 @@
 // Windows writes them with either slash. A path is only a candidate here: the hooks module links
 // the ones that lead to a file or folder.
 
-/** A path a text names: where it starts and ends in the text, and the path itself, `:line` cut. */
-export type Found = { start: number; end: number; target: string }
+/**
+ * A path a text names: where it starts and ends in the text, and the path itself, `:line` cut;
+ * `isAddress`, named by a `file:` address, which is written to be opened.
+ */
+export type Found = { start: number; end: number; target: string; isAddress?: boolean }
 
 // What a sentence puts after a path, and a line (and column) after a file.
 const TRAILING = new Set('.,;:!?)]}>\'"»”’')
@@ -50,17 +53,36 @@ export function lineOf (text: string) {
   return line === undefined ? undefined : Number(line.slice(1).split(':')[0])
 }
 
-/** The paths named in plain text, in order. */
+/** The path a `file:` address names on this machine; none for another host or a malformed one. */
+export function pathOfFileUrl (address: string): string | undefined {
+  const match = /^file:\/\/(?:localhost)?(\/[^?#]*)$/i.exec(address)
+  if (!match) return undefined
+  let path: string
+  try {
+    path = decodeURIComponent(match[1]!)
+  } catch {
+    return undefined
+  }
+  // `file:///C:/x` names `C:/x`.
+  return /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path
+}
+
+/** The paths named in plain text, `file:` addresses among them, in order. */
 export function pathsIn (text: string): Found[] {
-  const masked = text.replace(URL, match => ' '.repeat(match.length))
   const found: Found[] = []
+  const masked = text.replace(URL, (match: string, start: number) => {
+    const address = trimmed(match)
+    const target = pathOfFileUrl(address)
+    if (target !== undefined) found.push({ start, end: start + address.length, target, isAddress: true })
+    return ' '.repeat(match.length)
+  })
   for (const match of masked.matchAll(CANDIDATE)) {
     const whole = match[0]
     const target = clean(whole)
     if (target === undefined) continue
     found.push({ start: match.index, end: match.index + trimmed(whole).length, target })
   }
-  return found
+  return found.sort((a, b) => a.start - b.start)
 }
 
 /** The path an inline code span holds whole (`` `~/a b/c.mp4` `` or `` `src/x.ts:12` ``), if it holds one. */

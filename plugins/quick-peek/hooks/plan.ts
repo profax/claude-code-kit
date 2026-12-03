@@ -6,15 +6,19 @@ import { excerptOf, isText } from './code'
 import type { Excerpt } from './code'
 import { blocks, inline, items, markerOf } from './markdown'
 import type { Item, Run } from './markdown'
-import { lineOf, pathOfSpan, pathsIn, resolve } from './paths'
+import { lineOf, pathOfFileUrl, pathOfSpan, pathsIn, resolve } from './paths'
+import type { Found } from './paths'
 import { drawsPictures, isPicture, pictureAt } from './picture'
 import type { Picture } from './picture'
 import { printable } from './printable'
 
 type Engine = EngineInterface
 
-/** A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines or picture. */
-export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture }
+/**
+ * A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines
+ * or picture; `isAddress`, written as a `file:` address.
+ */
+export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; isAddress?: boolean }
 export type DrawnItem = { marker: string; runs: Run[]; children: DrawnItem[]; gap: number }
 /**
  * A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. A
@@ -103,18 +107,25 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
 
   // Windows names the home folder in USERPROFILE.
   const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
-  type Pending = { run: Run; found: { start: number; end: number; paths: string[]; line?: number }[] }
+  type Pending = { run: Run; found: { start: number; end: number; paths: string[]; line?: number; isAddress?: boolean }[] }
   const pending: Pending[] = []
+  // A link to a `file:` address, or a code span that is one, names the path whole; another link none.
+  const namedIn = (run: Run): Found[] => {
+    const address = run.style.href ?? (run.style.code ? run.text.trim() : undefined)
+    const target = address === undefined ? undefined : pathOfFileUrl(address)
+    if (target !== undefined) return [{ start: 0, end: run.text.length, target, isAddress: true }]
+    if (run.style.href !== undefined) return []
+    if (!run.style.code) return pathsIn(run.text)
+    const span = pathOfSpan(run.text)
+    return span === undefined ? [] : [{ start: 0, end: run.text.length, target: span }]
+  }
   const runsOf = (source: string) =>
     inline(source).map(run => {
       const found: Pending['found'] = []
-      if (run.style.href === undefined) {
-        const named = run.style.code ? [pathOfSpan(run.text)].flatMap(target => (target ? [{ start: 0, end: run.text.length, target }] : [])) : pathsIn(run.text)
-        for (const { start, end, target } of named) {
-          const paths = [...new Set([cwd, root].flatMap(base => resolve(target, base, home) ?? []))]
-          const line = lineOf(run.text.slice(start, end))
-          if (paths.length > 0) found.push({ start, end, paths, ...(line !== undefined && { line }) })
-        }
+      for (const { start, end, target, isAddress } of namedIn(run)) {
+        const paths = [...new Set([cwd, root].flatMap(base => resolve(target, base, home) ?? []))]
+        const line = isAddress ? undefined : lineOf(run.text.slice(start, end))
+        if (paths.length > 0) found.push({ start, end, paths, ...(line !== undefined && { line }), ...(isAddress && { isAddress }) })
       }
       const entry = { run, found }
       pending.push(entry)
@@ -138,7 +149,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
     runs.flatMap(({ run, found: named }) => {
       const kept = named.flatMap(({ paths: candidates, ...entry }) => {
         const path = candidates.find(candidate => found.has(candidate))
-        return path === undefined ? [] : [{ ...entry, link: targets.push({ path, stat: found.get(path)!, ...(entry.line !== undefined && { line: entry.line }) }) - 1 }]
+        return path === undefined ? [] : [{ ...entry, link: targets.push({ path, stat: found.get(path)!, ...(entry.line !== undefined && { line: entry.line }), ...(entry.isAddress && { isAddress: true }) }) - 1 }]
       })
       return link(run, kept)
     })

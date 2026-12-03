@@ -197,6 +197,12 @@ Alt-click opens it in its default program. A program or a script, such as an
 `.exe`, a `.command` or a file with no extension, isn't run: Alt-click shows
 it in its folder.
 
+A `file://` address to a file that exists is a link too, written bare, in
+angle brackets or under link text. It is written to be opened, so it works
+the other way round: a click opens the file, such as a page in your browser,
+and Alt-click shows it in its folder. Web addresses stay links, as Claude
+Code draws them.
+
 ## quotaline
 
 ```
@@ -258,7 +264,7 @@ limits of any subscription login on the machine.
   temp folder. On a
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager
-  instead.
+  instead. A `file://` address works the other way round.
 
 The plugins send nothing over the network. When a plugin can't do part of
 its work (quick-peek can't read a reply, image-preview can't read the prompt
