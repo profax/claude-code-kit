@@ -15,6 +15,10 @@ checks to run before a commit, and the conventions.
   `login_goes_only_to_anthropic_or_this_machine` guards this; do not weaken it.
 - `quotaline --setup` changes only `statusLine` in the settings and replaces
   another program's status line only after the user's yes.
+- A part of the kit that finds another plugin, skill or program doing the
+  same job warns that they may conflict and offers to keep only the kit's.
+  It removes the other only after the user's yes, says what goes and from
+  where, and never uninstalls another program: it tells how.
 - User-facing text is plain American English: short, direct, no exclamation
   marks. `README.ru.md` mirrors `README.md`; change both in the same commit.
 - Commits carry no co-author lines and no tool signatures.
