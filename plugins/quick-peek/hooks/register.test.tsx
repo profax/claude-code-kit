@@ -221,6 +221,9 @@ test('a reply the plugin draws keeps its addresses as links', async ($, on) => {
   expect(await ui.find({ key: 'card:0:0' })).toBeDefined()
   const hrefs = (await ui.findAll({ type: 'Link' })).map(link => link.props.href)
   expect(hrefs).toEqual(['http://localhost:4337/a.html', 'https://example.com/x', 'https://example.com/y'])
+  // Colored as the engine colors its links: blue for the theme, a code span's own color in one.
+  expect(await ui.find({ type: 'Text', text: 'http://localhost:4337/a.html' })).toMatchObject({ props: { color: 'remember' } })
+  expect(await ui.find({ type: 'Text', text: 'https://example.com/x' })).toMatchObject({ props: { color: 'permission' } })
 })
 
 test('wraps as the engine does: a path that does not fit moves down; one longer than a row is cut after a folder', () => {
