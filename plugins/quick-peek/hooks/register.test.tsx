@@ -200,6 +200,29 @@ test('a reply with a control character in it keeps its links', async ($, on) => 
   expect(await ui.find({ type: 'Text', text: /�\[1mya�/ })).toBeDefined()
 })
 
+test('an address stays a link as the engine makes it: bare, or alone in a code span, and without what a sentence adds', () => {
+  const links = (text: string) => inline(text).filter(run => run.style.href !== undefined).map(run => [run.text, run.style.href, run.style.code === true])
+  expect(links('open http://localhost:4337/a.html, then `https://example.com/x?q=1`.')).toEqual([
+    ['http://localhost:4337/a.html', 'http://localhost:4337/a.html', false],
+    ['https://example.com/x?q=1', 'https://example.com/x?q=1', true]
+  ])
+  expect(links('(see https://en.wikipedia.org/wiki/Foo_(bar)) and https://example.com/b).')).toEqual([
+    ['https://en.wikipedia.org/wiki/Foo_(bar)', 'https://en.wikipedia.org/wiki/Foo_(bar)', false],
+    ['https://example.com/b', 'https://example.com/b', false]
+  ])
+  // A code span with more than an address in it, and a scheme the engine does not link, stay text.
+  expect(links('`curl http://localhost:4337` and ftp://example.com/a and xhttp://a.b')).toEqual([])
+})
+
+test('a reply the plugin draws keeps its addresses as links', async ($, on) => {
+  world(on)
+  await startSession($)
+  const ui = await reply($, 'Mira src/app.ts en http://localhost:4337/a.html o `https://example.com/x` y <https://example.com/y>')
+  expect(await ui.find({ key: 'card:0:0' })).toBeDefined()
+  const hrefs = (await ui.findAll({ type: 'Link' })).map(link => link.props.href)
+  expect(hrefs).toEqual(['http://localhost:4337/a.html', 'https://example.com/x', 'https://example.com/y'])
+})
+
 test('wraps as the engine does: a path that does not fit moves down; one longer than a row is cut after a folder', () => {
   const rows = (text: string, width: number) => wrap([{ text, style: {}, link: 0 }], width).map(row => row.map(run => run.text).join(''))
   expect(wrap(inline('see **this** and /a/very/long/path'), 16).map(row => row.map(run => run.text))).toEqual([['see ', 'this', ' and /a/'], ['very/long/path']])
