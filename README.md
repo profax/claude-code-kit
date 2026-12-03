@@ -129,7 +129,9 @@ Claude Code reloads its settings on its own: open sessions show the line without
 ```
 
 If the settings already name another program as the status line, quotaline
-leaves it alone and prints what to change by hand.
+shows it and asks before it replaces it: Claude Code shows one status line, so
+the two can't run side by side. The previous file is saved next to it, and
+the other program stays installed.
 
 Instead of steps 1 and 2, you can build quotaline from source (Rust 1.89 or
 later):

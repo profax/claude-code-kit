@@ -2,9 +2,10 @@
 //! settles what to do with the settings and the command apart from the disk;
 //! `run` finds both, asks, and writes.
 //!
-//! The file is the user's: a status line that isn't quotaline stays, a file
-//! that isn't a JSON object stays, and a write keeps the other keys in their
-//! order and leaves a copy of the previous file next to it.
+//! The file is the user's: another program's status line is replaced only
+//! once the user says yes, a file that isn't a JSON object stays, and a write
+//! keeps the other keys in their order and leaves a copy of the previous file
+//! next to it.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
@@ -33,8 +34,9 @@ pub enum Plan {
         settings: Value,
         replaced: Option<String>,
     },
-    /// Another program's status line, shown and left alone.
-    Foreign(Value),
+    /// Another program's status line, `current`: Claude Code runs one, so
+    /// `settings` replace it whole.
+    Foreign { settings: Value, current: Value },
     /// The file holds something other than a JSON object.
     NotObject,
 }
@@ -72,7 +74,11 @@ pub fn decide(text: Option<&str>, command: &str) -> Plan {
             settings["statusLine"]["command"] = json!(command);
             Plan::Write { settings, replaced }
         }
-        _ => Plan::Foreign(current.clone()),
+        _ => {
+            let current = current.clone();
+            settings["statusLine"] = status_line(command);
+            Plan::Foreign { settings, current }
+        }
     }
 }
 
@@ -292,6 +298,15 @@ fn write(path: &Path, previous: Option<&str>, settings: &Value) -> io::Result<Op
     written.map(|()| backup)
 }
 
+/// What a write takes the place of.
+enum Replaced {
+    Nothing,
+    /// A quotaline in another place, by its command.
+    Quotaline(String),
+    /// Another program's status line.
+    Foreign,
+}
+
 /// Runs `--setup`; `yes` writes without asking. Every refusal and failure
 /// ends the same way for the caller: a message and exit code 1.
 pub fn run(yes: bool) -> ExitCode {
@@ -349,17 +364,31 @@ fn setup(yes: bool) -> Result<(), String> {
                  Fix the file, or add this to it by hand:\n\n{wanted}"
             ));
         }
-        Plan::Foreign(current) => {
-            return Err(format!(
-                "{shown} already has a status line that isn't quotaline, so quotaline left it alone. \
-                 It's now:\n\n{}\n\nTo use quotaline instead, replace it with:\n\n{wanted}",
+        Plan::Foreign { settings, current } => {
+            println!(
+                "{shown} has another program's status line:\n\n{}\n\n\
+                 Claude Code shows one status line, so the two can't run side by side. \
+                 quotaline will replace it with:\n\n{wanted}\n",
                 snippet(&current)
-            ));
+            );
+            confirm("Replace it?", yes)?;
+            (settings, Replaced::Foreign)
         }
-        Plan::Write { settings, replaced } => (settings, replaced),
+        Plan::Write {
+            settings,
+            replaced: Some(old),
+        } => (settings, Replaced::Quotaline(old)),
+        Plan::Write {
+            settings,
+            replaced: None,
+        } => (settings, Replaced::Nothing),
     };
     let done = match (&replaced, &text) {
-        (Some(old), _) => {
+        (Replaced::Foreign, _) => format!(
+            "Replaced the status line in {shown}. The program it ran stays installed: \
+             remove it the way you installed it if you no longer need it."
+        ),
+        (Replaced::Quotaline(old), _) => {
             println!(
                 "The status line in {shown} runs quotaline from another place.\n  \
                  now:   {old}\n  after: {command}\nThe other statusLine fields stay as they are."
@@ -367,12 +396,12 @@ fn setup(yes: bool) -> Result<(), String> {
             confirm("Update the command?", yes)?;
             format!("Updated the status line command in {shown}.")
         }
-        (None, Some(_)) => {
+        (Replaced::Nothing, Some(_)) => {
             println!("quotaline will add this to {shown}:\n\n{wanted}\n");
             confirm("Write it?", yes)?;
             format!("Added the status line to {shown}.")
         }
-        (None, None) => {
+        (Replaced::Nothing, None) => {
             println!("quotaline will create {shown} with:\n\n{wanted}\n");
             confirm("Write it?", yes)?;
             format!("Created {shown} with the status line.")

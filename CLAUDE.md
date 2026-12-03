@@ -13,8 +13,8 @@ checks to run before a commit, and the conventions.
   `api.anthropic.com` and the test server on this machine that `QUOTALINE_API`
   names (`http://127.0.0.1:<port>`, nothing else). The test
   `login_goes_only_to_anthropic_or_this_machine` guards this; do not weaken it.
-- `quotaline --setup` changes only `statusLine` in the settings and never
-  replaces another program's status line.
+- `quotaline --setup` changes only `statusLine` in the settings and replaces
+  another program's status line only after the user's yes.
 - User-facing text is plain American English: short, direct, no exclamation
   marks. `README.ru.md` mirrors `README.md`; change both in the same commit.
 - Commits carry no co-author lines and no tool signatures.
