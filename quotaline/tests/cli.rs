@@ -202,17 +202,29 @@ fn setup_moves_quotaline_from_another_place() {
 }
 
 #[test]
-fn setup_leaves_another_status_line_alone() {
+fn setup_replaces_another_status_line_only_once_told_yes() {
     let home = Home::new();
-    let before = r#"{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh"}}"#;
+    let before = r#"{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh", "padding": 2}}"#;
     home.write(before);
-    let out = home.setup();
+    // Unasked, nothing changes.
+    let out = home.run(&["--setup"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert_eq!(home.read(), before);
     assert_eq!(home.backups(), Vec::<PathBuf>::new());
-    let said = text(&out.stderr);
+    let said = text(&out.stdout);
     assert!(said.contains("~/.claude/statusline.sh"), "{said}");
-    assert!(said.contains(&me()), "{said}");
+    assert!(said.contains("one status line"), "{said}");
+    // Told yes, quotaline's line stands whole, and the previous file is kept.
+    let out = home.setup();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        parsed(&home.read()),
+        json!({"statusLine": {"type": "command", "command": me(), "refreshInterval": 60}})
+    );
+    let backups = home.backups();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+    assert_eq!(fs::read_to_string(&backups[0]).expect("backup"), before);
+    assert!(text(&out.stdout).contains("stays installed"), "{out:?}");
 }
 
 #[test]

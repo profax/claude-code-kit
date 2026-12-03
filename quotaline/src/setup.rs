@@ -481,17 +481,20 @@ mod tests {
     }
 
     #[test]
-    fn other_status_line_is_left_alone() {
+    fn other_status_line_is_replaced_whole() {
         for current in [
-            json!({"type": "command", "command": "~/.claude/statusline.sh"}),
+            json!({"type": "command", "command": "~/.claude/statusline.sh", "padding": 2}),
             json!({"type": "command", "command": "quotaline | head -1"}),
             json!({"type": "command", "command": "/bin/quotaline-fork"}),
             json!("quotaline"),
         ] {
-            let text = json!({"statusLine": current});
+            let text = json!({"model": "opus", "statusLine": current});
             assert_eq!(
                 decide(Some(&text.to_string()), ME),
-                Plan::Foreign(current.clone())
+                Plan::Foreign {
+                    settings: json!({"model": "opus", "statusLine": status_line(ME)}),
+                    current: current.clone(),
+                }
             );
         }
     }
