@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
 import { bmp } from './bmp.testing'
+import { forgetConflicts } from './conflicts'
 import { READER, WINDOWS } from './window'
 
 const FOLDER = '/tmp/claude-501/-project-app/s-1'
@@ -35,7 +36,7 @@ const posix = (path: string) => path.replace(/^\/.*\/(?=[A-Za-z]:\\)/, '').repla
  */
 function world (
   on: On,
-  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript }: { files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
+  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript, plugins = [] }: { plugins?: object[]; files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
 ) {
   const isWindows = platform === 'windows'
   const temp = isWindows ? posix(`${WIN_TEMP}\\claude`) : '/tmp/claude-501'
@@ -67,6 +68,8 @@ function world (
       return { deny: `ENOENT: Command '${e.argv[0]}' not found` }
     }
     if (e.argv[0] === 'uname') return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    // The list of plugins only tells the plugin what is installed.
+    if (e.argv.join(' ') === 'claude plugin list --json') return { value: { exitCode: 0, stdout: JSON.stringify(plugins), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     runs.push([...e.argv])
     runEnvs.push({ ...e.init?.env })
     // A program in `refusing` runs and fails, printing its text.
@@ -979,4 +982,22 @@ test('off WSL no window is tried: the terminal draws the card', async ($, on) =>
   await w.clock.advance(100)
   expect(w.windows).toHaveLength(0)
   expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Raster' })
+})
+
+test('another plugin of the same name is named to the user, and goes on their yes', async ($, on) => {
+  const w = world(on, { plugins: [{ id: 'image-preview@claude-code-kit', scope: 'user', enabled: true }, { id: 'image-preview@better-claude', scope: 'project', enabled: true }] })
+  forgetConflicts()
+  mock.store(on)
+  const asked: string[] = []
+  on('tool.call', ($, e, next) => {
+    if (e.tool !== 'AskUserQuestion') return next(e)
+    const { questions } = e as unknown as { questions: { question: string }[] }
+    asked.push(questions[0]!.question)
+    return { result: { questions, answers: { [questions[0]!.question]: 'Remove the other' } } }
+  })
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('image-preview@better-claude')
+  expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'image-preview@better-claude', '--scope', 'project'])
 })

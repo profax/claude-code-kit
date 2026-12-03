@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
 import { excerptOf, isText } from './code'
+import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
 import { lineOf, pathOfSpan, pathsIn, resolve } from './paths'
 
@@ -49,7 +50,8 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       if (isWindows) return { deny: 'ENOENT: uname' }
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
-    runs.push([...e.argv])
+    // The list of plugins only tells the plugin what is installed.
+    if (e.argv.join(' ') !== 'claude plugin list --json') runs.push([...e.argv])
     const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : e.argv.join(' ') === 'claude plugin list --json' ? JSON.stringify(plugins) : ''
     return { value: { exitCode: failing.includes(e.argv[0]!) ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -338,9 +340,10 @@ function answering (on: On, answer: string) {
   const asked: string[] = []
   on('tool.call', ($, e, next) => {
     if (e.tool !== 'AskUserQuestion') return next(e)
-    const question = (e.input as { questions: { question: string }[] }).questions[0]!.question
+    const { questions } = e as unknown as { questions: { question: string }[] }
+    const question = questions[0]!.question
     asked.push(question)
-    return { value: { questions: (e.input as { questions: unknown[] }).questions, answers: { [question]: answer } } }
+    return { result: { questions, answers: { [question]: answer } } }
   })
   return asked
 }
@@ -350,6 +353,7 @@ const OURS = { id: 'quick-peek@claude-code-kit', scope: 'user', enabled: true }
 
 test('another plugin of the same name is named to the user, and goes on their yes', async ($, on) => {
   const w = world(on, { plugins: [OURS, OTHER, { id: 'image-preview@better-claude', scope: 'user', enabled: true }] })
+  forgetConflicts()
   mock.store(on)
   const asked = answering(on, 'Remove the other')
   await startSession($)
@@ -361,6 +365,7 @@ test('another plugin of the same name is named to the user, and goes on their ye
 
 test('a plugin the user keeps beside this one is not asked about again', async ($, on) => {
   const w = world(on, { plugins: [OURS, OTHER] })
+  forgetConflicts()
   mock.store(on, { 'conflicts.kept': ['quick-peek@better-claude'] })
   const asked = answering(on, 'Remove the other')
   await startSession($)
@@ -371,13 +376,18 @@ test('a plugin the user keeps beside this one is not asked about again', async (
 
 test('keeping both is remembered; a disabled plugin of the same name is no conflict', async ($, on) => {
   const w = world(on, { plugins: [OURS, OTHER, { id: 'quick-peek@elsewhere', scope: 'project', enabled: false }] })
+  forgetConflicts()
   mock.store(on)
   const asked = answering(on, 'Keep both')
   await startSession($)
   await w.clock.settle()
   expect(asked).toHaveLength(1)
-  expect(await $.store.get('conflicts.kept')).toEqual(['quick-peek@better-claude'])
   expect(w.runs.find(argv => argv[1] === 'plugin' && argv[2] === 'uninstall')).toBeUndefined()
+  // The next Claude Code process does not ask again.
+  forgetConflicts()
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
 })
 
 test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
