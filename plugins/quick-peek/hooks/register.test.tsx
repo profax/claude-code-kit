@@ -304,6 +304,35 @@ test('the parts of a path are underlined together while the pointer is on any of
   expect(first.props.underline).not.toBe(true)
 })
 
+test('a file address names its path: percent-encoded or not, and on Windows from its drive; on another host it names none', () => {
+  const found = (text: string) => pathsIn(text).map(({ start, end, target, isAddress }) => [text.slice(start, end), target, isAddress === true])
+  expect(found('Abre file:///Users/ana/videos/borrador.mp4. Y file:///Users/ana/my%20doc.pdf')).toEqual([
+    ['file:///Users/ana/videos/borrador.mp4', '/Users/ana/videos/borrador.mp4', true],
+    ['file:///Users/ana/my%20doc.pdf', '/Users/ana/my doc.pdf', true]
+  ])
+  expect(found('file:///C:/Users/ana/a.txt')).toEqual([['file:///C:/Users/ana/a.txt', 'C:/Users/ana/a.txt', true]])
+  expect(found('file://server/share/a.txt and file://localhost/Users/ana/x.mp4')).toEqual([['file://localhost/Users/ana/x.mp4', '/Users/ana/x.mp4', true]])
+})
+
+test('a file address is a link to its path whichever way it is written, and a click opens it; an alt-click shows it in the file manager', async ($, on) => {
+  const w = world(on)
+  await startSession($)
+  const ui = await reply($, `Listo: file://${VIDEO}, [el vídeo](file://${VIDEO}) y <file://${VIDEO}>`)
+  expect(await ui.find({ key: 'path:0:0' })).toMatchObject({ props: { props: { label: `file://${VIDEO}`, path: VIDEO } } })
+  expect(await ui.find({ key: 'path:1:0' })).toMatchObject({ props: { props: { label: 'el vídeo', path: VIDEO } } })
+  expect(await ui.find({ key: 'path:2:0' })).toMatchObject({ props: { props: { label: `file://${VIDEO}`, path: VIDEO } } })
+  await ui.resize({ columns: VIDEO.length, rows: 1, in: 'path:0:0' })
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await w.clock.settle()
+  expect(w.runs).toContainEqual(['xdg-open', VIDEO])
+  expect(w.runs.find(argv => argv[0] === 'dbus-send')).toBeUndefined()
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await w.clock.settle()
+  expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${VIDEO}`)
+})
+
 test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
   const w = world(on)
   await startSession($)
