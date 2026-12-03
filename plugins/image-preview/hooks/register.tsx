@@ -6,6 +6,7 @@ import { atom, memberOf, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import { fit, parseBmp, toCells } from './pixels'
+import { checkConflicts } from './conflicts'
 import { printable } from './printable'
 import { sizeOf } from './size'
 import { forgetSystem, show, systemOf } from './system'
@@ -597,6 +598,8 @@ export const register: Register = (on) => {
     poll?.cancel()
     poll = undefined
     const result = await next(e)
+    // Not awaited: the list of plugins takes a second, and the session must not wait for it.
+    if (e.isInteractive) void checkConflicts($)
     const [program, term, kittyWindow, forceImages, tmux, sshConnection, sshTty] = await Promise.all([
       $.env.get('TERM_PROGRAM'),
       $.env.get('TERM'),

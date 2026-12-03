@@ -41,7 +41,7 @@ export async function checkConflicts ($: Engine) {
   const name = $.plugin.name
   const others = (await installed($)).filter(plugin => plugin.enabled && plugin.id.startsWith(`${name}@`) && plugin.id !== `${name}@${KIT}`)
   if (others.length === 0) return
-  const kept = await $.store.get(KEPT).then(value => (Array.isArray(value) ? (value as unknown[]) : []), () => [])
+  const kept: unknown[] = await $.store.get(KEPT).then(value => (Array.isArray(value) ? (value as unknown[]) : []), () => [])
   for (const other of others) {
     if (kept.includes(other.id)) continue
     const answer = await $.ui.ask(`${other.id} is installed too. Claude Code loads one plugin named ${name}, so the two get in each other's way. Keep only the copy from ${KIT}?`, { header: name, options: [REMOVE, KEEP] }).catch(() => undefined)

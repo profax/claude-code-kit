@@ -5,6 +5,7 @@
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import { isRunnable } from './code'
+import { checkConflicts } from './conflicts'
 import { widthOf, wrap } from './markdown'
 import type { Row } from './markdown'
 import { nameOf } from './paths'
@@ -376,6 +377,8 @@ export const register: Register = (on) => {
     const result = await next(e)
     forgetPlans()
     forgetPictures()
+    // Not awaited: the list of plugins takes a second, and the session must not wait for it.
+    if (e.isInteractive) void checkConflicts($)
     return result
   })
 

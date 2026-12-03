@@ -346,8 +346,9 @@ fn each_plugin_carries_the_license_notice() {
 /// Modules both plugins need. Each plugin installs as a folder of its own and
 /// can't import from the other, so each carries a copy, and a fix made in one
 /// copy must reach the other.
-const SHARED_MODULES: [&str; 5] = [
+const SHARED_MODULES: [&str; 6] = [
     "base64.d.ts",
+    "conflicts.ts",
     "printable.ts",
     "screen.ts",
     "size.ts",

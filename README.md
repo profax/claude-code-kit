@@ -41,6 +41,11 @@ ImageMagick.
 Then run `/tui fullscreen` once: Claude Code gets the mouse pointer from the
 terminal only in its fullscreen interface, and it keeps that setting.
 
+Claude Code loads one plugin by a name. If another plugin named
+`image-preview` or `quick-peek` is installed from another marketplace, the
+plugin asks once whether to keep only this kit's copy. Remove the other
+uninstalls it; Keep both is remembered and not asked again.
+
 In tmux 3.7b hovering works with tmux's default settings. If it does nothing
 in your tmux, try adding `set -g mouse on` to `~/.tmux.conf` and running
 `tmux source-file ~/.tmux.conf`.
@@ -267,6 +272,10 @@ limits of any subscription login on the machine.
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager
   instead. A `file://` address works the other way round.
+- Each plugin runs `claude plugin list --json` once when Claude Code starts,
+  to find another plugin of its name, and `claude plugin uninstall` for it
+  only when you choose Remove the other. Keep both is saved in the plugin's
+  own store.
 
 The plugins send nothing over the network. When a plugin can't do part of
 its work (quick-peek can't read a reply, image-preview can't read the prompt
