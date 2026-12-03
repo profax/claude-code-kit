@@ -183,7 +183,9 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           column += widthOf(run.text)
           const { bold, italic, strike, code, href } = run.style
           if (run.link === undefined) {
-            const style = { bold, italic, strikethrough: strike, ...(code && { color: 'permission' }) }
+            // The engine draws a link blue for the theme, `remember` in each of its themes, and
+            // one in a code span in the span's color.
+            const style = { bold, italic, strikethrough: strike, ...(code ? { color: 'permission' } : href !== undefined && { color: 'remember' }) }
             return href === undefined ? <Text {...style}>{run.text}</Text> : <Text {...style}><Link href={href}>{run.text}</Link></Text>
           }
           const part = parts.get(run.link) ?? 0
