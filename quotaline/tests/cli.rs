@@ -159,6 +159,37 @@ impl Home {
             .collect()
     }
 
+    /// A copy of the program in `~/.local/bin`, run with `args` and the
+    /// settings in `~/.claude`; stdin is not a terminal.
+    #[cfg(unix)]
+    fn run_installed(&self, args: &[&str]) -> Output {
+        let bin = self.0.join(".local/bin");
+        fs::create_dir_all(&bin).expect("bin folder");
+        let program = bin.join("quotaline");
+        fs::copy(env!("CARGO_BIN_EXE_quotaline"), &program).expect("program");
+        // A copy just written can't run while a child another test forks meanwhile
+        // still holds it open for writing: Linux says the file is busy for a moment.
+        let mut tries = 0;
+        loop {
+            match Command::new(&program)
+                .args(args)
+                .env("PATH", self.bin())
+                .env("HOME", &self.0)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .stdin(Stdio::null())
+                .output()
+            {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 =>
+                {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                result => break result.expect("the program runs"),
+            }
+        }
+    }
+
     /// `quotaline` with `args`; stdin is not a terminal.
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_quotaline"))
@@ -476,6 +507,31 @@ fn without_backup_time(text: &str) -> String {
     out
 }
 
+/// A status line that names this very program from the home, as the shell
+/// expands `~` and `$HOME`, is set up already: settings shared by machines
+/// with different homes are written that way.
+#[cfg(unix)]
+#[test]
+fn setup_takes_a_command_from_the_home_for_this_program() {
+    for command in [
+        "$HOME/.local/bin/quotaline",
+        "${HOME}/.local/bin/quotaline",
+        "~/.local/bin/quotaline",
+    ] {
+        let home = Home::new();
+        let before = json!({"statusLine": {"type": "command", "command": command}}).to_string();
+        home.write(&before);
+        let out = home.run_installed(&["--setup"]);
+        assert!(out.status.success(), "{command}: {out:?}");
+        assert!(
+            text(&out.stdout).starts_with("Already set up"),
+            "{command}: {out:?}"
+        );
+        assert_eq!(home.read(), before);
+        assert_eq!(home.backups(), Vec::<PathBuf>::new());
+    }
+}
+
 /// The READMEs show what `--setup` prints for a program in `~/.local/bin`
 /// and a settings file that exists. Their sample is the program's own output,
 /// less the answer typed at the prompt.
@@ -484,29 +540,7 @@ fn without_backup_time(text: &str) -> String {
 fn readme_setup_sample_is_what_setup_prints() {
     let home = Home::new();
     home.write("{}");
-    let bin = home.0.join(".local/bin");
-    fs::create_dir_all(&bin).expect("bin folder");
-    let program = bin.join("quotaline");
-    fs::copy(env!("CARGO_BIN_EXE_quotaline"), &program).expect("program");
-    // A copy just written can't run while a child another test forks meanwhile
-    // still holds it open for writing: Linux says the file is busy for a moment.
-    let mut tries = 0;
-    let out = loop {
-        match Command::new(&program)
-            .args(["--setup", "--yes"])
-            .env("PATH", home.bin())
-            .env("HOME", &home.0)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .stdin(Stdio::null())
-            .output()
-        {
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            result => break result.expect("the program runs"),
-        }
-    };
+    let out = home.run_installed(&["--setup", "--yes"]);
     assert!(out.status.success(), "{out:?}");
     let printed =
         without_backup_time(&text(&out.stdout).replace(&*home.0.to_string_lossy(), "/Users/you"));
