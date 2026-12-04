@@ -3,6 +3,25 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.10 (2026-12-04)
+
+- **quick-peek**: a paragraph the plugin draws keeps its bare addresses and
+  addresses alone in a code span as links, as Claude Code's own Markdown
+  does: they are underlined under the pointer and open in the browser.
+  The links the plugin draws are blue in every theme, as Claude Code colors
+  its own.
+- **quick-peek**: an address `file://` to a file that exists, bare, in angle
+  brackets or as `[text](file://…)`, is a link to its path with a card: a
+  click opens the file, an alt-click shows it in its folder.
+- **quick-peek**, **image-preview**: when Claude Code starts, a plugin that
+  finds another enabled plugin of its own name from another marketplace
+  asks once whether to remove the other or keep both. It removes the other
+  only on the user's yes and remembers Keep both.
+- **quotaline**: `quotaline --setup` names another program's status line,
+  says that Claude Code runs one, and replaces it only once the user says
+  yes or passes `--yes`. The previous settings file stays as a copy, and the
+  other program stays installed.
+
 ## 0.1.9 (2026-12-02)
 
 - **quotaline**: empty files `limits.json.<number>` no longer pile up in
