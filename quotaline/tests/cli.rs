@@ -105,10 +105,65 @@ impl Home {
         found
     }
 
+    /// The only folder on `PATH` of a run: the `claude` Claude Code
+    /// installs is never asked, or told to remove anything.
+    fn bin(&self) -> PathBuf {
+        self.0.join("bin")
+    }
+
+    /// Puts a `claude` in `bin` that writes each command line it gets to
+    /// `calls`. `claude plugin list --json` prints `plugins`, or fails when
+    /// they are null; `claude plugin uninstall` exits with `uninstall`.
+    #[cfg(unix)]
+    fn fake_claude(&self, plugins: &Value, uninstall: i32) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let list = if plugins.is_null() {
+            "echo 'not logged in' >&2; exit 2".to_owned()
+        } else {
+            format!("printf '%s\\n' '{plugins}'; exit 0")
+        };
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{calls}'\n\
+             case \"$1 $2\" in\n\
+             'plugin list') {list} ;;\n\
+             'plugin uninstall') exit {uninstall} ;;\n\
+             esac\nexit 3\n",
+            calls = self.bin().join("calls").display(),
+        );
+        fs::create_dir_all(self.bin()).expect("bin folder");
+        let claude = self.bin().join("claude");
+        fs::write(&claude, script).expect("claude");
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).expect("permissions");
+        // A file just written can't run while a child another test forks
+        // meanwhile still holds it open: wait until it runs once.
+        for _ in 0..50 {
+            match Command::new(&claude).output() {
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                result => {
+                    result.expect("claude runs");
+                    break;
+                }
+            }
+        }
+        fs::remove_file(self.bin().join("calls")).expect("the trial run wrote calls");
+    }
+
+    /// The command lines the fake `claude` got, in order.
+    fn calls(&self) -> Vec<String> {
+        fs::read_to_string(self.bin().join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// `quotaline` with `args`; stdin is not a terminal.
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_quotaline"))
             .args(args)
+            .env("PATH", self.bin())
             .env("HOME", &self.0)
             .env("USERPROFILE", &self.0)
             .env("CLAUDE_CONFIG_DIR", self.claude())
@@ -227,6 +282,116 @@ fn setup_replaces_another_status_line_only_once_told_yes() {
     assert!(text(&out.stdout).contains("stays installed"), "{out:?}");
 }
 
+/// A plugin as `claude plugin list --json` lists it.
+#[cfg(unix)]
+fn listed(id: &str, scope: &str, enabled: bool) -> Value {
+    json!({"id": id, "version": "1.0.0", "scope": scope, "enabled": enabled})
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_removes_plugins_that_show_the_same_numbers_once_told_yes() {
+    let home = Home::new();
+    home.fake_claude(
+        &json!([
+            listed("sub-meter@better-claude", "user", true),
+            listed("context-meter@better-claude", "project", true),
+            listed("quick-peek@claude-code-kit", "user", true),
+        ]),
+        0,
+    );
+    let out = home.setup();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        home.calls(),
+        [
+            "plugin list --json",
+            "plugin uninstall sub-meter@better-claude --scope user",
+            "plugin uninstall context-meter@better-claude --scope project",
+        ]
+    );
+    let said = text(&out.stdout);
+    assert!(said.contains("twice"), "{said}");
+    assert!(said.contains("Removed sub-meter@better-claude"), "{said}");
+    assert!(
+        said.contains("Removed context-meter@better-claude"),
+        "{said}"
+    );
+    assert!(!said.contains("quick-peek"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_without_a_terminal_names_the_commands_and_removes_nothing() {
+    let home = Home::new();
+    home.write(&json!({"statusLine": {"type": "command", "command": me()}}).to_string());
+    home.fake_claude(&json!([listed("sub-meter@better-claude", "user", true)]), 0);
+    let out = home.run(&["--setup"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(home.calls(), ["plugin list --json"]);
+    let said = text(&out.stdout);
+    assert!(said.starts_with("Already set up"), "{said}");
+    assert!(
+        said.contains("claude plugin uninstall sub-meter@better-claude --scope user"),
+        "{said}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_leaves_disabled_and_other_plugins_alone() {
+    let home = Home::new();
+    home.fake_claude(
+        &json!([
+            listed("sub-meter@better-claude", "user", false),
+            listed("context-meter@someone-else", "user", true),
+        ]),
+        0,
+    );
+    let out = home.setup();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(home.calls(), ["plugin list --json"]);
+    assert!(!text(&out.stdout).contains("meter"), "{out:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_asks_about_plugins_only_once_quotaline_is_the_status_line() {
+    let home = Home::new();
+    home.write(r#"{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh"}}"#);
+    home.fake_claude(&json!([listed("sub-meter@better-claude", "user", true)]), 0);
+    let out = home.run(&["--setup"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(home.calls(), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_that_cannot_remove_a_plugin_says_how_and_fails() {
+    let home = Home::new();
+    home.fake_claude(&json!([listed("sub-meter@better-claude", "user", true)]), 1);
+    let out = home.setup();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(parsed(&home.read())["statusLine"]["command"], me());
+    assert!(
+        text(&out.stderr).contains("claude plugin uninstall sub-meter@better-claude --scope user"),
+        "{out:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn setup_says_when_it_cannot_list_the_plugins() {
+    let home = Home::new();
+    home.fake_claude(&Value::Null, 0);
+    let out = home.setup();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(home.calls(), ["plugin list --json"]);
+    let said = text(&out.stderr);
+    assert!(said.contains("Couldn't list"), "{said}");
+    assert!(said.contains("not logged in"), "{said}");
+}
+
 #[test]
 fn setup_leaves_a_file_that_is_no_json_object_alone() {
     let home = Home::new();
@@ -329,6 +494,7 @@ fn readme_setup_sample_is_what_setup_prints() {
     let out = loop {
         match Command::new(&program)
             .args(["--setup", "--yes"])
+            .env("PATH", home.bin())
             .env("HOME", &home.0)
             .env_remove("CLAUDE_CONFIG_DIR")
             .stdin(Stdio::null())
