@@ -160,6 +160,22 @@ fn find_on_path(name: &OsStr) -> Option<PathBuf> {
         })
 }
 
+/// The path a status line command names from the home, as a shell expands
+/// `~`, `$HOME` and `${HOME}` before it: settings shared by machines with
+/// different homes name the program that way. `None` for any other command,
+/// or one with quotes, escapes or other variables, which change what the
+/// shell expands.
+fn from_home(command: &str, home: &Path) -> Option<PathBuf> {
+    let command = command.trim();
+    let rest = ["~/", "$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|start| command.strip_prefix(start))?;
+    let plain = rest
+        .chars()
+        .all(|c| !c.is_whitespace() && !"'\"\\$`".contains(c));
+    plain.then(|| home.join(rest))
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     fs::canonicalize(a)
         .ok()
@@ -331,12 +347,8 @@ pub fn run(yes: bool) -> ExitCode {
     }
 }
 
-fn setup(yes: bool) -> Result<(), String> {
-    let path = login::config_dir()
-        .ok_or("Can't find your home folder. Set CLAUDE_CONFIG_DIR to Claude Code's settings folder and run again.")?
-        .join("settings.json");
-    let shown = path.display();
-    let exe = program().map_err(|e| format!("Can't find where quotaline is: {e}"))?;
+/// The command that runs the program at `exe`, or why there is none.
+fn command_for(exe: &Path) -> Result<String, String> {
     let exe_text = exe.to_str().ok_or_else(|| {
         format!(
             "The path to quotaline isn't valid Unicode, so settings.json can't hold it: {}",
@@ -350,22 +362,43 @@ fn setup(yes: bool) -> Result<(), String> {
     };
     let on_path = name
         .and_then(find_on_path)
-        .is_some_and(|found| same_file(&found, &exe));
-    let command = command(exe_text, on_path, cfg!(windows)).ok_or_else(|| {
+        .is_some_and(|found| same_file(&found, exe));
+    command(exe_text, on_path, cfg!(windows)).ok_or_else(|| {
         format!(
             "Neither Git Bash nor PowerShell can run quotaline from its path as written:\n  {}\n\
              Move quotaline to a folder on your PATH, or to a path without spaces or \
              special characters, and run 'quotaline --setup' again.",
             exe_text.replace('\\', "/")
         )
-    })?;
+    })
+}
+
+fn setup(yes: bool) -> Result<(), String> {
+    let path = login::config_dir()
+        .ok_or("Can't find your home folder. Set CLAUDE_CONFIG_DIR to Claude Code's settings folder and run again.")?
+        .join("settings.json");
+    let shown = path.display();
+    let exe = program().map_err(|e| format!("Can't find where quotaline is: {e}"))?;
+    let command = command_for(&exe)?;
     let text = match fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("Can't read {shown}: {e}")),
     };
     let wanted = snippet(&status_line(&command));
-    let (settings, replaced) = match decide(text.as_deref(), &command) {
+    let plan = decide(text.as_deref(), &command);
+    if let Plan::Write {
+        replaced: Some(ran),
+        ..
+    } = &plan
+    {
+        let here = std::env::home_dir().and_then(|home| from_home(ran, &home));
+        if here.is_some_and(|path| same_file(&path, &exe)) {
+            println!("Already set up: {shown} runs {ran} as the status line.");
+            return Ok(());
+        }
+    }
+    let (settings, replaced) = match plan {
         Plan::Done => {
             println!("Already set up: {shown} runs {command} as the status line.");
             return Ok(());
@@ -577,6 +610,31 @@ mod tests {
             command(r"C:\Program Files (x86)\q\QUOTALINE.EXE", true, true).as_deref(),
             Some("QUOTALINE")
         );
+    }
+
+    #[test]
+    fn command_from_the_home_is_expanded_as_the_shell_does() {
+        let home = Path::new("/home/you");
+        let expected = Some(PathBuf::from("/home/you/.local/bin/quotaline"));
+        for command in [
+            "~/.local/bin/quotaline",
+            "$HOME/.local/bin/quotaline",
+            "${HOME}/.local/bin/quotaline",
+            " $HOME/.local/bin/quotaline ",
+        ] {
+            assert_eq!(from_home(command, home), expected, "{command}");
+        }
+        for command in [
+            "/home/you/.local/bin/quotaline",
+            "quotaline",
+            "'$HOME/.local/bin/quotaline'",
+            "$HOME/$BIN/quotaline",
+            "~/my\\ bin/quotaline",
+            "~you/.local/bin/quotaline",
+            "$HOMEDIR/quotaline",
+        ] {
+            assert_eq!(from_home(command, home), None, "{command}");
+        }
     }
 
     #[test]
