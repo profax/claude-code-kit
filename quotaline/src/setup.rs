@@ -193,25 +193,35 @@ fn snippet(status_line: &Value) -> String {
     format!("  \"statusLine\": {}", body.replace('\n', "\n  "))
 }
 
-/// Asks `question`; `yes` answers it in advance.
+/// Asks `question` before a change to the settings; `yes` answers it in
+/// advance. No is an error: nothing is left to do.
 fn confirm(question: &str, yes: bool) -> Result<(), String> {
-    if yes {
-        return Ok(());
-    }
-    if !io::stdin().is_terminal() {
+    if !yes && !io::stdin().is_terminal() {
         return Err("Input isn't a terminal, so quotaline can't ask. \
                     Run 'quotaline --setup --yes' to write without asking."
             .into());
+    }
+    if ask(question, yes) {
+        Ok(())
+    } else {
+        Err("Nothing changed.".into())
+    }
+}
+
+/// Whether the user says yes to `question`; `yes` answers it in advance.
+/// Input that isn't a terminal can't answer, so it means no.
+pub fn ask(question: &str, yes: bool) -> bool {
+    if yes {
+        return true;
+    }
+    if !io::stdin().is_terminal() {
+        return false;
     }
     print!("{question} [yes/no] ");
     let _ = io::stdout().flush();
     let mut answer = String::new();
     let _ = io::stdin().lock().read_line(&mut answer);
-    if agrees(&answer) {
-        Ok(())
-    } else {
-        Err("Nothing changed.".into())
-    }
+    agrees(&answer)
 }
 
 /// Whether `answer` says yes. Anything else means no. A reader of the
@@ -308,9 +318,11 @@ enum Replaced {
 }
 
 /// Runs `--setup`; `yes` writes without asking. Every refusal and failure
-/// ends the same way for the caller: a message and exit code 1.
+/// ends the same way for the caller: a message and exit code 1. Plugins that
+/// show the same numbers come up only once quotaline is the status line:
+/// removed before, they would leave the numbers nowhere.
 pub fn run(yes: bool) -> ExitCode {
-    match setup(yes) {
+    match setup(yes).and_then(|()| crate::plugins::offer(yes)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");

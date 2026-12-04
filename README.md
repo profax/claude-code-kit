@@ -138,6 +138,12 @@ shows it and asks before it replaces it: Claude Code shows one status line, so
 the two can't run side by side. The previous file is saved next to it, and
 the other program stays installed.
 
+Once quotaline is the status line, `--setup` also looks for plugins that show
+the same numbers: `sub-meter` and `context-meter` from the better-claude
+marketplace. Claude Code runs them next to the status line, so the numbers
+show twice. quotaline names them and removes them only once you say yes;
+otherwise it prints the commands that remove them.
+
 Instead of steps 1 and 2, you can build quotaline from source (Rust 1.89 or
 later):
 
@@ -258,7 +264,8 @@ limits of any subscription login on the machine.
   (`$XDG_CACHE_HOME` or `~/.cache`, or `%LOCALAPPDATA%` on Windows); a
   profile set by `CLAUDE_CONFIG_DIR` has its own `limits-<hash>.json`. `--setup`
   changes one key, `statusLine`, in the Claude Code settings, and only after
-  you agree.
+  you agree. Then it runs `claude plugin list --json`, and `claude plugin
+  uninstall` for a plugin that shows the same numbers only after you agree.
 - `image-preview` reads the images Claude Code stored for the session and
   writes resized copies next to them, in the session's temp folder. It runs
   ImageMagick, `sips` or PowerShell to read an image, and the system viewer

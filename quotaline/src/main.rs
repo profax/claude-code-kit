@@ -17,6 +17,7 @@
 
 mod limits;
 mod login;
+mod plugins;
 mod render;
 mod setup;
 mod spend;
@@ -77,7 +78,8 @@ data on stdin.
 
 Usage:
   quotaline                 Print the status line (Claude Code runs this)
-  quotaline --setup         Add quotaline to Claude Code's settings
+  quotaline --setup         Add quotaline to Claude Code's settings, and offer
+                            to remove plugins that show the same numbers
   quotaline --setup --yes   The same, without asking first
   quotaline --version, -V   Print the version
   quotaline --help, -h      Print this help
