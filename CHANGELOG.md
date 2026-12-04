@@ -3,6 +3,14 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.11 (2026-12-04)
+
+- **quotaline**: once quotaline is the status line, `quotaline --setup`
+  names the plugins `sub-meter` and `context-meter` from better-claude,
+  which show the same numbers next to it, and removes them only once the
+  user says yes or passes `--yes`. Otherwise it prints the commands that
+  remove them.
+
 ## 0.1.10 (2026-12-04)
 
 - **quick-peek**: a paragraph the plugin draws keeps its bare addresses and
