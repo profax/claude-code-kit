@@ -3,6 +3,13 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.12 (2026-12-04)
+
+- **quotaline**: `quotaline --setup` takes a status line that names this
+  program from the home folder, as `~/…`, `$HOME/…` or `${HOME}/…`, as set
+  up. Settings shared by machines with different home folders name it that
+  way, and `--setup` no longer offers to replace the path.
+
 ## 0.1.11 (2026-12-04)
 
 - **quotaline**: once quotaline is the status line, `quotaline --setup`
