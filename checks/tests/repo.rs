@@ -48,7 +48,12 @@ fn git(args: &[&str]) -> String {
 /// Tracked files that are not UTF-8 text, and so are not searched. Text in
 /// another encoding would pass every check unread: a file that fails to
 /// decode is an error unless it is here.
-const BINARY: &[&str] = &["docs/logo/logo.png", "docs/screenshot.png"];
+const BINARY: &[&str] = &[
+    "docs/logo/logo-300.png",
+    "docs/logo/logo.png",
+    "docs/logo/social-preview.png",
+    "docs/screenshot.png",
+];
 
 /// Tracked files with their text. This file is left out: it has to spell
 /// what it looks for. A file deleted from the working tree has no text to
@@ -550,4 +555,101 @@ fn every_archive_carries_its_provenance() {
             "{readme} doesn't say how to check the provenance"
         );
     }
+}
+
+const SOCIAL_PAGE: &str = "docs/logo/social-preview.html";
+const SOCIAL_PNG: &str = "docs/logo/social-preview.png";
+
+/// The text of `page` between the first `start` and the `end` after it.
+fn between<'a>(page: &'a str, start: &str, end: &str) -> &'a str {
+    let from = page
+        .find(start)
+        .unwrap_or_else(|| panic!("{SOCIAL_PAGE} lacks {start:?}"))
+        + start.len();
+    let to = page[from..]
+        .find(end)
+        .unwrap_or_else(|| panic!("{SOCIAL_PAGE} lacks {end:?} after {start:?}"));
+    &page[from..from + to]
+}
+
+/// The parts the README's table lists, in its order: the link text of each
+/// row under the `| Part |` header.
+fn readme_parts() -> Vec<String> {
+    let readme = read("README.md");
+    let parts: Vec<String> = readme
+        .lines()
+        .skip_while(|line| !line.starts_with("| Part |"))
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .filter_map(|line| line.strip_prefix("| [")?.split_once(']'))
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    assert!(!parts.is_empty(), "README.md has no table of parts");
+    parts
+}
+
+/// The picture a link to the repository shows in chats and feeds is drawn by
+/// a page in the repository, but GitHub shows only the copy someone uploaded:
+/// when a part comes or goes, nothing else would tell that the picture lies.
+#[test]
+fn social_preview_says_what_the_readme_says() {
+    let page = read(SOCIAL_PAGE);
+    let tagline = between(&page, "<p>", "</p>");
+    assert!(
+        read("README.md")
+            .lines()
+            .any(|line| line.starts_with(tagline)),
+        "no paragraph of README.md starts with the tagline {tagline:?} of {SOCIAL_PAGE}"
+    );
+    let shown: Vec<String> = between(&page, "<div class=\"parts\">", "</div>")
+        .split("</span>")
+        .filter_map(|chip| chip.trim().strip_prefix("<span>"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        shown,
+        readme_parts(),
+        "{SOCIAL_PAGE} shows other parts than README.md lists"
+    );
+}
+
+/// When the last change to `path` happened, for ordering: the seconds of its
+/// last commit, or `i64::MAX` while it has changes not committed yet.
+fn last_change(path: &str) -> i64 {
+    if !git(&["status", "--porcelain", "--", path])
+        .trim()
+        .is_empty()
+    {
+        return i64::MAX;
+    }
+    git(&["log", "-1", "--format=%ct", "--", path])
+        .trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("{path} has no commit"))
+}
+
+/// The PNG is what gets uploaded, so it must be made again after every change
+/// to its page, and at the size GitHub asks for.
+#[test]
+fn social_preview_png_is_made_from_the_current_page() {
+    let png = std::fs::read(root().join(SOCIAL_PNG))
+        .unwrap_or_else(|error| panic!("{SOCIAL_PNG}: {error}"));
+    assert!(
+        png.len() > 24 && png.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "{SOCIAL_PNG} is not a PNG"
+    );
+    let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+    assert_eq!(
+        (side(16), side(20)),
+        (1280, 640),
+        "{SOCIAL_PNG} is not 1280x640"
+    );
+    assert!(
+        png.len() < 1024 * 1024,
+        "{SOCIAL_PNG} is over the 1 MB GitHub takes"
+    );
+    assert!(
+        last_change(SOCIAL_PNG) >= last_change(SOCIAL_PAGE),
+        "{SOCIAL_PAGE} changed after {SOCIAL_PNG}: make the PNG again and upload it"
+    );
 }

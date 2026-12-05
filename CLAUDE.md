@@ -21,4 +21,9 @@ checks to run before a commit, and the conventions.
   where, and never uninstalls another program: it tells how.
 - User-facing text is plain American English: short, direct, no exclamation
   marks. `README.ru.md` mirrors `README.md`; change both in the same commit.
+- The repository's social preview (`docs/logo/social-preview.html`, its PNG)
+  says what the README says: a change to the parts or the tagline makes the
+  PNG again in the same commit, and the owner uploads it under Settings,
+  General, Social preview. `cargo test -p checks` catches a stale page or PNG,
+  not the uploaded copy.
 - Commits carry no co-author lines and no tool signatures.
