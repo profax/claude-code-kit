@@ -1,5 +1,7 @@
 [English](README.md) | **Русский**
 
+<img src="docs/logo/logo.png" alt="" width="96" height="96">
+
 # claude-code-kit
 
 [![CI](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml)
