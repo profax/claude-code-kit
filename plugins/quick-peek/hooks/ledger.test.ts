@@ -21,14 +21,14 @@ test('a card goes above its path where the rows above hold it', () => {
   noted.note(row('r-0', 'AssistantMessage', { first: 0, last: 9, of: 10 }))
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
   // A file's 8 lines and the heading, above the reply's third line.
-  expect(noted.placeOf('r-1', { above: 2, lines: 8 }, 0)).toEqual({ top: -9, lines: 8 })
+  expect(noted.placeOf('r-1', { above: 2, lines: 8, enough: 8 }, 0)).toEqual({ top: -9, lines: 8 })
 })
 
 test('a card short of room above goes under the end of the transcript', () => {
   const noted = ledger()
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 2, of: 3 }))
   // Above the path only the logo's 5 lines, short of 9; under the transcript 40 - 7 - 5 - 3 - 1.
-  expect(noted.placeOf('r-1', { above: 0, lines: 8 }, 0)).toEqual({ under: 0, lines: 8 })
+  expect(noted.placeOf('r-1', { above: 0, lines: 8, enough: 8 }, 0)).toEqual({ under: 0, lines: 8 })
 })
 
 test('a card never lies over the logo: Claude Code does not draw it again, and what a card leaves there stays', () => {
@@ -36,7 +36,7 @@ test('a card never lies over the logo: Claude Code does not draw it again, and w
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
   // Three lines above the path and the logo's five would hold 7; the three alone don't, and the
   // card goes under the end of the transcript.
-  expect(noted.placeOf('r-1', { above: 3, lines: 6 }, 0)).toEqual({ under: 0, lines: 6 })
+  expect(noted.placeOf('r-1', { above: 3, lines: 6, enough: 6 }, 0)).toEqual({ under: 0, lines: 6 })
 })
 
 test('a card where neither side holds it takes the larger side, shortened', () => {
@@ -45,7 +45,7 @@ test('a card where neither side holds it takes the larger side, shortened', () =
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 9, of: 10 }))
   // The transcript fills the screen: above the path 4 rows of the reply before and 5 of its own,
   // under it 4, and the 13 a card wants fit neither.
-  expect(noted.placeOf('r-1', { above: 5, lines: 12 }, 0)).toEqual({ top: -9, lines: 8 })
+  expect(noted.placeOf('r-1', { above: 5, lines: 12, enough: 12 }, 0)).toEqual({ top: -9, lines: 8 })
 })
 
 test('a tool group the engine drew first under its tool\'s id counts once while its turn goes on', () => {
@@ -59,7 +59,7 @@ test('a tool group the engine drew first under its tool\'s id counts once while 
 })
 
 test('a card above the path when the reply\'s place on screen is not known', () => {
-  expect(ledger().placeOf('r-1', { above: 0, lines: 3 }, 0)).toEqual({ top: -4, lines: 3 })
+  expect(ledger().placeOf('r-1', { above: 0, lines: 3, enough: 3 }, 0)).toEqual({ top: -4, lines: 3 })
 })
 
 test('the rows drawn after a reply are counted down to each one\'s foot, up to the first one cut', () => {

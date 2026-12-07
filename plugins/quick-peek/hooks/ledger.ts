@@ -22,11 +22,12 @@ type Seen = { component: Transcript['component']; seen: number; drawnAt: number;
  */
 export type Place = { top: number; lines: number } | { under: number; lines: number }
 /**
- * A link in a reply: how many of the reply's lines are above it at the least, and how many of the
- * file's lines its card wants. The plugin cannot tell how tall the engine's Markdown is and counts
+ * A link in a reply: how many of the reply's lines are above it at the least, how many of the
+ * file's lines its card wants, and how many are enough for it to stay where its place is certain.
+ * The plugin cannot tell how tall the engine's Markdown is and counts
  * each of its blocks as one line.
  */
-export type Spot = { above: number; lines: number }
+export type Spot = { above: number; lines: number; enough: number }
 
 // Below the last transcript row, at the least: the prompt box with its hints.
 const MIN_BOTTOM_ROWS = 4
@@ -121,24 +122,33 @@ export class Ledger {
     const free = isFull ? 0 : Math.max(0, this.screenRows - BOTTOM_ROWS - HEADER_ROWS - all - 1)
     // Never over the logo: Claude Code does not draw it again, and what a card leaves there stays.
     const up = Math.max(0, above - at.first) + (at.first > 0 ? 0 : before)
-    const down = Math.max(0, at.last - above - slack) + (at.last < at.of - 1 ? 0 : after + free)
+    const own = Math.max(0, at.last - above - slack)
+    // The engine draws some rows it tells no plugin of, such as a Stop hook's words. When the known
+    // ones do not fill a full screen, such a row may be right under the reply, and how far down the
+    // rows after it are is not known.
+    const isShort = isFull && all < this.screenRows - BOTTOM_ROWS
+    const down = own + (at.last < at.of - 1 || isShort ? 0 : after + free)
     // Rows drawn after the reply, and the reply's own lines below the path, paint over a card under
     // the path: the only clear room there is below the transcript's last line.
     const under = { after, rows: free }
-    return { up, down, under }
+    return { up, own, down, under }
   }
 
   /**
-   * The card goes above the path, and where it does not fit there, below: under the end of the
-   * transcript, or with no room there right under the path, where the rows drawn after the path draw
-   * it again over themselves (`copiesIn`). Fitting on neither side, it takes the larger one, its
-   * heading and as many of the file's lines as fit. Above the path when the reply's place on screen
-   * is not known.
+   * The card goes above the path, and where it does not fit there, below: over the reply's own
+   * lines, under the end of the transcript, or right under the path past the reply's foot, where the
+   * rows drawn after the reply draw it again over themselves (`copiesIn`). Past the foot its place
+   * rests on the engine having told of every row, so a card that has enough lines over the path or on
+   * the reply's own stays there, shorter. Fitting nowhere, it takes the larger side, its heading and
+   * as many of the file's lines as fit. Above the path when the reply's place on screen is not known.
    */
   placeOf (requestId: string, spot: Spot, slack: number): Place {
     const rows = 1 + spot.lines
     const room = this.roomOf(requestId, spot.above, slack)
     if (!room || room.up >= rows) return { top: -rows, lines: spot.lines }
+    if (room.own >= rows) return { top: 1, lines: spot.lines }
+    const certain = Math.max(room.up, room.own)
+    if (certain > spot.enough) return room.up >= room.own ? { top: -certain, lines: certain - 1 } : { top: 1, lines: certain - 1 }
     if (room.under.rows >= rows) return { under: room.under.after, lines: spot.lines }
     if (room.down >= rows) return { top: 1, lines: spot.lines }
     // With no room above, the row above may be the logo's.

@@ -26,6 +26,8 @@ const BULLET_COLUMNS = 2
 const CARD_COLUMNS = 100
 // The most rows a picture takes on a card, and the fewest it is shown in.
 const PICTURE_ROWS = 24
+// With these a picture is large enough not to reach past its reply for more.
+const ENOUGH_PICTURE_ROWS = 12
 const MIN_PICTURE_ROWS = 3
 // A picture narrower than this leaves room beside it for the file's name.
 const MIN_TITLE_COLUMNS = 24
@@ -221,7 +223,8 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const excerpt = target.code
           // A wide, low picture fills the reply's width in fewer rows than it may take.
           const whole = target.picture && fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), PICTURE_ROWS)
-          const spot = { above, lines: excerpt?.rows ?? whole?.rows ?? 0 }
+          const lines = excerpt?.rows ?? whole?.rows ?? 0
+          const spot = { above, lines, enough: whole ? Math.min(lines, ENOUGH_PICTURE_ROWS) : lines }
           layout.spots.push(spot)
           const place = layout.place(spot)
           const source = excerpt && place.lines > 0 ? excerpt.source.split('\n').slice(0, place.lines).join('\n') : undefined
