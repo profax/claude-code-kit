@@ -552,6 +552,34 @@ test('a prompt queued while a turn ran stands where the session\'s file stored i
   }
 })
 
+test('a prompt waiting in the queue opens no card, and the rows it was drawn in there do not count once it is sent', async ($, on) => {
+  // Seen in Ghostty and measured in Claude Code 2.1.337: a prompt in the queue is drawn under an id
+  // of its own, another each time it is drawn anew, and at last under the id it is stored with. The
+  // engine cuts a card there to the prompt's own rows, and the rows gone made the next card taller
+  // than its room: the engine moved it down, onto the prompt.
+  const stored = JSON.stringify({ type: 'assistant', uuid: 'a-1', isSidechain: false, message: { role: 'assistant', content: [] } }) + '\n' +
+    JSON.stringify({ type: 'attachment', uuid: 'q-1', parentUuid: 'a-1', isSidechain: false, attachment: { type: 'queued_command', prompt: 'look at [Image #1]' } }) + '\n'
+  const w = world(on, { files: { '1.png': 2048 }, env: { HOME: '/home/ana' }, transcript: stored })
+  let isRead = false
+  on('session.messages', () => ((isRead = true), { value: [{ role: 'assistant', text: '', toolUses: [], uuid: 'a-1' }] }))
+  await startSession($)
+  await reply($, 'a-1', { first: 0, last: 14, of: 15 })
+  const waiting = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'tmp-1')
+  await w.clock.advance(1000)
+  // Claude Code 2.1.325 refuses the read: what waits in the queue is not known there.
+  if (!isRead) return
+  await point(waiting, 'sent:1')
+  expect(await waiting.find({ key: 'float-1' })).toBeUndefined()
+
+  await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'tmp-2')
+  const message = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'q-1')
+  await w.clock.advance(1000)
+  await point(message, 'sent:1')
+  expect(keyed(await message.drawn(), 'float-1')).toBeDefined()
+  // The reply's 15 rows and the prompt's own empty top row.
+  expect(w.logs.flatMap(line => /^card .* (room \d+ rows)/.exec(line.text)?.[1] ?? [])).toEqual(['room 16 rows'])
+})
+
 test('a click on a chip opens the image in the desktop\'s viewer', async ($, on) => {
   const w = world(on, { draft: '[Image #1]' })
   await startSession($)

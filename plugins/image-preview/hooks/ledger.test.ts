@@ -34,6 +34,18 @@ test('a sent prompt\'s card goes to the side of the prompt with more room', () =
   expect(high.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 20, edge: 'last' })
 })
 
+test('rows beyond what the screen holds are taken off a card\'s room: the engine moves a card too tall onto its prompt', () => {
+  const noted = ledger()
+  noted.note(row('r-0', 'AssistantMessage', { first: 9, last: 34, of: 35 }))
+  // Gone from the screen, and the engine has not said so.
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 9, of: 10 }))
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  noted.note(row('r-2', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
+  // 26 + 10 + 2 + 5 rows, and the screen holds 33: ten of those above the prompt may be gone. Left
+  // are 26 and the prompt's own empty top row.
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1')).toMatchObject({ host: 'm-1', rows: 27, edge: 'first' })
+})
+
 test('a tool group the engine drew first under its tool\'s id counts once while its turn goes on', () => {
   const noted = ledger()
   noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
