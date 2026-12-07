@@ -13,8 +13,9 @@ type Engine = EngineInterface
 export type Picture = { file: string; width: number; height: number }
 
 const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif pdf'.split(' '))
-// The longer side written, in pixels: a card is at most a hundred columns wide.
-const SIDE = 800
+// The longer side written, in pixels: a card is at most a hundred columns wide, and a column is
+// about 16 pixels on a high-density screen.
+const SIDE = 1600
 // A larger file is left alone: reading it would keep the machine busy for a card.
 const MAX_BYTES = 64 * 1024 * 1024
 // What ImageMagick may take to read a picture: a crafted one could otherwise fill the memory or

@@ -22,6 +22,7 @@ const BINARY = '/project/app/target/release/app'
 const WIN_SETUP = 'C:\\Users\\ana\\setup.exe'
 const ENV = '/project/app/.env'
 const PHOTO = '/Users/ana/Pictures/avatar.jpg'
+const LONG_PHOTO = '/Users/ana/Pictures/team-offsite-in-the-mountains-before-sunrise.jpg'
 const PAPER = '/Users/ana/Documents/invoice.pdf'
 const CODE = ['import { run } from \'./run\'', '', '// Starts it', 'export async function start (port: number) {', '  const server = await run(port)', '  return server', '}', ''].join('\n')
 const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
@@ -38,7 +39,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   mock.env(on, { ...(isWindows ? { USERPROFILE: WIN_HOME, OS: 'Windows_NT' } : { HOME: '/Users/ana' }), ...(platform === 'wsl' && { WSL_DISTRO_NAME: 'Ubuntu' }), ...env })
   const there: Record<string, 'file' | 'dir'> = isWindows
     ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file' }
-    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [PAPER]: 'file' }
+    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [LONG_PHOTO]: 'file', [PAPER]: 'file' }
   const root = isWindows ? WIN_ROOT : '/project/app'
   const runs: string[][] = []
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -576,10 +577,39 @@ test('in Ghostty the card of a picture shows the picture under its name, shrunk 
   const ui = await reply($, `Saved: ${PHOTO}`)
   await w.clock.settle()
   const png = '/tmp/claude-501/quick-peek/1.png'
-  expect(w.runs).toContainEqual(['sips', '-s', 'format', 'png', '-Z', '800', PHOTO, '--out', png])
+  expect(w.runs).toContainEqual(['sips', '-s', 'format', 'png', '-Z', '1600', PHOTO, '--out', png])
   expect(await ui.find({ type: 'Text', text: /avatar\.jpg · 12\.0 MB · / })).toBeDefined()
-  // A portrait 600 by 800 in cells twice as tall as wide: 12 rows take 18 columns.
-  expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: png, format: 'png' }, columns: 18, rows: 12 } })
+  // A portrait 600 by 800 in cells twice as tall as wide: 24 rows take 36 columns.
+  expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: png, format: 'png' }, columns: 36, rows: 24 } })
+})
+
+/** The width of the card and its title, and the columns of the picture on it. */
+async function pictureCard ($: Engine, w: ReturnType<typeof world>, path: string) {
+  await startSession($)
+  const ui = await reply($, `Saved: ${path}`)
+  await w.clock.settle()
+  const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
+  const title = await ui.find({ type: 'Text', text: / · 12\.0 MB/ })
+  const image = await ui.find({ type: 'Image' })
+  return { width: card.props.width, title: title!.text.trim(), columns: image!.props.columns }
+}
+
+test('the card of a picture is as wide as the picture: its title drops what does not fit', async ($, on) => {
+  const { width, title, columns } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' } }), PHOTO)
+  expect({ width, columns }).toEqual({ width: 36, columns: 36 })
+  expect(title).toMatch(/^avatar\.jpg · 12\.0 MB · \d+d ago$/)
+})
+
+test('a long name over a picture is cut in its middle, and the kind of file and its size stay', async ($, on) => {
+  const { width, title, columns } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' } }), LONG_PHOTO)
+  expect({ width, columns }).toEqual({ width: 36, columns: 36 })
+  expect(title).toMatch(/^team-o.*….*\.jpg · 12\.0 MB$/)
+})
+
+test('a picture narrower than a name keeps the name readable beside it', async ($, on) => {
+  const { width, title, columns } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [100, 800] }), PHOTO)
+  expect({ width, columns }).toEqual({ width: 22, columns: 6 })
+  expect(title).toBe('avatar.jpg · 12.0 MB')
 })
 
 for (const platform of ['macos', 'linux'] as const) {
@@ -592,8 +622,8 @@ for (const platform of ['macos', 'linux'] as const) {
     const png = image?.props.source.file ?? ''
     expect(png).toMatch(/^\/tmp\/claude-501\/quick-peek\/\d+\.png$/)
     expect(w.runs).toContainEqual(platform === 'macos'
-      ? ['sips', '-s', 'format', 'png', '-Z', '800', PAPER, '--out', png]
-      : ['pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', '800', PAPER, png.slice(0, -'.png'.length)])
+      ? ['sips', '-s', 'format', 'png', '-Z', '1600', PAPER, '--out', png]
+      : ['pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', '1600', PAPER, png.slice(0, -'.png'.length)])
     // Ghostscript, which ImageMagick hands a PDF to, is not run on what a reply names.
     expect(w.runs.filter(argv => argv[0] === 'magick' || argv[0] === 'convert')).toEqual([])
     expect(await ui.find({ type: 'Text', text: /invoice\.pdf · 12\.0 MB · / })).toBeDefined()

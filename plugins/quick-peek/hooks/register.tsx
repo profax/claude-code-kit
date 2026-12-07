@@ -25,8 +25,10 @@ const BULLET = '●'
 const BULLET_COLUMNS = 2
 const CARD_COLUMNS = 100
 // The most rows a picture takes on a card, and the fewest it is shown in.
-const PICTURE_ROWS = 12
+const PICTURE_ROWS = 24
 const MIN_PICTURE_ROWS = 3
+// A picture narrower than this leaves room beside it for the file's name.
+const MIN_TITLE_COLUMNS = 24
 
 // What the plugin knows of the transcript rows, and the replies with links: where their links are,
 // how far off the count of lines above them may be, and where their cards stand now.
@@ -58,10 +60,30 @@ const ago = (ms: number) => {
   return `${value}${unit} ago`
 }
 
-function cardOf (target: Target) {
+/** `name`, wider than `room` columns, cut in its middle to fit: its end tells the kind of file. */
+function shortened (name: string, room: number) {
+  const chars = [...name]
+  let tail = ''
+  while (widthOf(chars.at(-1)! + tail) <= (room - 1) / 2) tail = chars.pop()! + tail
+  let head = ''
+  while (widthOf(`${head}${chars[0]!}…${tail}`) <= room) head += chars.shift()!
+  return `${head}…${tail}`
+}
+
+/**
+ * A card's title. Over a picture `columns` wide it is no wider than the picture, so the card has no
+ * empty side: it drops what a click does, then the file's age, then the middle of a long name.
+ */
+function titleOf (target: Target, columns = Infinity) {
   const name = nameOf(target.path) || target.path
   const what = target.stat.kind === 'dir' ? 'folder' : sizeOf(target.stat.size)
-  return ` ${name} · ${what} · ${ago(target.stat.mtimeMs)} · click: show in file manager `
+  const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
+  const age = ago(target.stat.mtimeMs)
+  const fitting = [titled(name, what, age, 'click: show in file manager'), titled(name, what, age)].find(title => widthOf(title) <= columns)
+  if (fitting !== undefined) return fitting
+  const short = titled(name, what)
+  const room = Math.max(columns, MIN_TITLE_COLUMNS)
+  return widthOf(short) <= room ? short : titled(shortened(name, room - widthOf(titled('', what))), what)
 }
 
 const placedOf = (requestId: string, spots: Spot[], slack: number) => JSON.stringify(spots.map(spot => ledger.placeOf(requestId, spot, slack)))
@@ -196,7 +218,6 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           // The terminal opens the card itself while the pointer is on the path, moved left far
           // enough to end inside the reply. A card that does not fit the screen it shifts whole,
           // onto the path itself: so `placeOf` picks where the card goes.
-          const card = cardOf(target)
           const excerpt = target.code
           // A wide, low picture fills the reply's width in fewer rows than it may take.
           const whole = target.picture && fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), PICTURE_ROWS)
@@ -206,12 +227,13 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const source = excerpt && place.lines > 0 ? excerpt.source.split('\n').slice(0, place.lines).join('\n') : undefined
           const cells = target.picture && whole && place.lines >= Math.min(MIN_PICTURE_ROWS, whole.rows) ? fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), place.lines) : undefined
           const picture = cells && { file: target.picture!.file, ...cells }
-          const cardWidth = Math.min(excerpt ? Math.max(widthOf(card), CARD_COLUMNS) : Math.max(widthOf(card), picture?.columns ?? 0), width)
+          const title = titleOf(target, picture?.columns)
+          const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
           const scope = scopeOf(layout.requestId, run.link, part)
           const drawn: Card = {
             scope, ...('under' in place ? { under: place.under } : { top: place.top }), rows: 1 + (source === undefined ? 0 : source.split('\n').length) + (picture?.rows ?? 0), left: layout.x + at + left, width: cardWidth,
-            title: card, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isAfterUnknown: layout.isUnknown, isBeforeUnknown: false, isExact: true
+            title, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isAfterUnknown: layout.isUnknown, isBeforeUnknown: false, isExact: true
           }
           layout.cards.push(drawn)
           return (
