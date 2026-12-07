@@ -45,7 +45,7 @@ function world (
   const folder = `${temp}/${project}/s-1`
   // `error`, when set, is what reading the box fails with.
   const box: { text: string; error?: string } = { text: draft }
-  const session = { id: 's-1' }
+  const session = { id: 's-1', hasFile: true }
   const clock = mock.clock(on, { now: 0 })
   mock.env(on, { TERM_PROGRAM: 'WarpTerminal', ...(isWindows && { OS: 'Windows_NT', TEMP: WIN_TEMP }), ...env })
   const runs: string[][] = []
@@ -80,7 +80,7 @@ function world (
   })
   // The session's file, where `transcript` is its text (all ASCII, so a byte is a character).
   const file = `/home/ana/.claude/projects/${project}/${session.id}.jsonl`
-  const isFile = (path: string) => transcript !== undefined && posix(path) === file
+  const isFile = (path: string) => transcript !== undefined && session.hasFile && posix(path) === file
   on('fs.exists', ($, e) => ({ value: isFile(e.path) || (posix(e.path) === `${temp}/${project}/${session.id}/images` && session.id === 's-1') }))
   on('fs.list', ($, e) => ({
     value: posix(e.path) === `${folder}/images`
@@ -578,6 +578,25 @@ test('a prompt waiting in the queue opens no card, and the rows it was drawn in 
   expect(keyed(await message.drawn(), 'float-1')).toBeDefined()
   // The reply's 15 rows and the prompt's own empty top row.
   expect(w.logs.flatMap(line => /^card .* (room \d+ rows)/.exec(line.text)?.[1] ?? [])).toEqual(['room 16 rows'])
+})
+
+test('a new session\'s file, written only after its first prompt is drawn, still tells the prompts in the queue', async ($, on) => {
+  const w = world(on, { files: { '1.png': 2048 }, env: { HOME: '/home/ana' }, transcript: JSON.stringify({ type: 'user', uuid: 'm-0', isSidechain: false, message: { role: 'user', content: 'hello' } }) + '\n' })
+  let isRead = false
+  const messages: object[] = []
+  on('session.messages', () => ((isRead = true), { value: [...messages] as never }))
+  w.session.hasFile = false
+  await startSession($)
+  await sent($, 'hello', { first: 0, last: 1, of: 2 }, 'm-0')
+  await w.clock.advance(1000)
+  w.session.hasFile = true
+  messages.push({ role: 'user', text: 'hello', toolUses: [], uuid: 'm-0' })
+  await reply($, 'a-1', { first: 0, last: 14, of: 15 })
+  const waiting = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'tmp-1')
+  await w.clock.advance(1000)
+  if (!isRead) return
+  await point(waiting, 'sent:1')
+  expect(await waiting.find({ key: 'float-1' })).toBeUndefined()
 })
 
 test('a click on a chip opens the image in the desktop\'s viewer', async ($, on) => {
