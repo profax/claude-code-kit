@@ -12,9 +12,9 @@ type OnScreen = NonNullable<Transcript['props']['onScreen']>
 /**
  * A transcript row: its number among the rows in the order first drawn, how many rows had been
  * first drawn by its latest drawing, whether it is a prompt from the batch a session starts with,
- * and which of its lines are on screen.
+ * which of its lines are on screen, and a prompt's text.
  */
-type Seen = { component: Transcript['component']; seen: number; drawnAt: number; isBatchPrompt: boolean; onScreen: OnScreen | null | undefined }
+type Seen = { component: Transcript['component']; seen: number; drawnAt: number; isBatchPrompt: boolean; onScreen: OnScreen | null | undefined; text?: string }
 /**
  * Where a path's card goes: how many lines its top is from the path's line (negative is above the
  * path), or under the transcript's last line how many lines below the reply's foot, which holds
@@ -57,7 +57,7 @@ export class Ledger {
     const onScreen = e.props.onScreen
     const row = this.rows.get(e.requestId)
     if (!row) {
-      this.rows.set(e.requestId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, isBatchPrompt: this.isBatching && e.component === 'UserMessage', onScreen })
+      this.rows.set(e.requestId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, isBatchPrompt: this.isBatching && e.component === 'UserMessage', onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
       return true
     }
     row.drawnAt = this.seenRows
@@ -69,11 +69,16 @@ export class Ledger {
   /**
    * A row the engine drew under a temporary id and then replaced: a prompt before it is stored
    * (`placeholder`, replaced by the very next row) and a new tool group (`collapsed-toolu_…`,
-   * replaced by the next tool group row drawn or at the end of its turn). Its last place on screen
-   * would inflate the count of lines.
+   * replaced by the next tool group row drawn or at the end of its turn). A prompt waiting in the
+   * queue has an id of its own, another each time it is drawn anew, until it is sent: the next prompt
+   * row with its text replaces it. Its last place on screen would inflate the count of lines.
    */
   isReplaced (requestId: string, row: Seen) {
     if (requestId === 'placeholder') return this.seenRows > row.drawnAt
+    if (row.text !== undefined) {
+      for (const other of this.rows.values()) if (other.text === row.text && other.seen >= row.drawnAt) return true
+      return false
+    }
     if (!requestId.startsWith('collapsed-toolu_')) return false
     for (const other of this.rows.values()) {
       if ((other.component === 'TurnDuration' || other.component === 'ToolGroup') && other.seen >= row.drawnAt) return true
