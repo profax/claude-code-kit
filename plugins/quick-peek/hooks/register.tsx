@@ -198,11 +198,13 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           // onto the path itself: so `placeOf` picks where the card goes.
           const card = cardOf(target)
           const excerpt = target.code
-          const spot = { above, lines: excerpt?.rows ?? (target.picture ? PICTURE_ROWS : 0) }
+          // A wide, low picture fills the reply's width in fewer rows than it may take.
+          const whole = target.picture && fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), PICTURE_ROWS)
+          const spot = { above, lines: excerpt?.rows ?? whole?.rows ?? 0 }
           layout.spots.push(spot)
           const place = layout.place(spot)
           const source = excerpt && place.lines > 0 ? excerpt.source.split('\n').slice(0, place.lines).join('\n') : undefined
-          const cells = target.picture && place.lines >= MIN_PICTURE_ROWS ? fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), place.lines) : undefined
+          const cells = target.picture && whole && place.lines >= Math.min(MIN_PICTURE_ROWS, whole.rows) ? fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), place.lines) : undefined
           const picture = cells && { file: target.picture!.file, ...cells }
           const cardWidth = Math.min(excerpt ? Math.max(widthOf(card), CARD_COLUMNS) : Math.max(widthOf(card), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
