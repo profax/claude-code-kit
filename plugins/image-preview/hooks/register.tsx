@@ -107,6 +107,7 @@ async function followSession ($: Engine) {
   if (sessionId !== undefined) ledger.clear()
   sessionId = id
   transcript = undefined
+  fileTries = 0
   folder = undefined
   madeFolder = undefined
   thumbs.clear()
@@ -144,6 +145,9 @@ type FileRange = { read: (path: string, range: { offset: number; length: number 
 
 /** The session's file as read so far: up to `offset`, `rest` an unfinished line, the newest messages first. */
 let transcript: { path: string; offset: number; rest: string; recent: string[] } | null | undefined
+// A new session has no file until its first prompt is stored; one that keeps none never has.
+const FILE_TRIES = 20
+let fileTries = 0
 
 /**
  * The session's file, `<config>/projects/<project>/<id>.jsonl`; null where it is not found. The
@@ -171,9 +175,10 @@ async function transcriptPath ($: Engine) {
 async function readQueued ($: Engine) {
   if (transcript === undefined) {
     const path = await transcriptPath($)
-    transcript = path === null ? null : { path, offset: 0, rest: '', recent: [] }
+    if (path !== null) transcript = { path, offset: 0, rest: '', recent: [] }
+    else if (++fileTries >= FILE_TRIES) transcript = null
   }
-  if (transcript === null) return
+  if (!transcript) return
   const file = transcript
   const { size } = await $.fs.stat(file.path)
   if (size < file.offset) Object.assign(file, { offset: 0, rest: '', recent: [] })
@@ -230,7 +235,7 @@ function readMessages ($: Engine) {
       })
     }
     // Without the file a prompt sent from the queue can't be told from one still in it.
-    if (transcript !== null) ledger.sift()
+    if (transcript) ledger.sift()
   })().catch((error: unknown) => {
     canRead = false
     logOnce($, `reading the transcript's order failed: ${error instanceof Error ? error.message : String(error)}`)
