@@ -663,8 +663,12 @@ fn dependabot_waits_a_week_before_a_new_version() {
     assert!(!entries.is_empty(), "no package-ecosystem entry found");
     for entry in entries {
         let ecosystem = entry.lines().next().unwrap_or_default().trim();
+        // Line by line: git on Windows checks the file out with CRLF.
+        let lines: Vec<&str> = entry.lines().collect();
         assert!(
-            entry.contains("\n    cooldown:\n      default-days: 7\n"),
+            lines
+                .windows(2)
+                .any(|pair| pair == ["    cooldown:", "      default-days: 7"]),
             "{ecosystem}: no cooldown of 7 days"
         );
     }
