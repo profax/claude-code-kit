@@ -229,10 +229,24 @@ function readMessages ($: Engine) {
         logOnce($, `reading the session's file for queued prompts failed: ${error instanceof Error ? error.message : String(error)}`)
       })
     }
+    // Without the file a prompt sent from the queue can't be told from one still in it.
+    if (transcript !== null) ledger.sift()
   })().catch((error: unknown) => {
     canRead = false
     logOnce($, `reading the transcript's order failed: ${error instanceof Error ? error.message : String(error)}`)
   }).finally(() => { reading = undefined })
+}
+
+/**
+ * Reads what was stored since the last read, while a prompt row is not known to be stored: a prompt
+ * sent from the queue may be drawn before the session's file has it.
+ */
+async function catchUp ($: Engine) {
+  await reading
+  if (!ledger.hasLoosePrompt()) return
+  ledger.isBehind = true
+  readMessages($)
+  await reading
 }
 
 let detecting: Promise<void> | undefined
@@ -488,10 +502,10 @@ let changing = Promise.resolve()
  * entering the next are reported in either order. Only the row the card left and the row it came
  * to are drawn again.
  */
-function change ($: Engine, next: (now: Shown | null) => Shown | null) {
+function change ($: Engine, next: (now: Shown | null) => Shown | null | Promise<Shown | null>) {
   const run = changing.then(async () => {
     const last = await read($, shown)
-    const to = next(last)
+    const to = await next(last)
     movesShown = ledger.moves
     hasShown = to !== null
     if (sameShown(last, to)) return
@@ -680,7 +694,12 @@ export const register: Register = (on) => {
       return result
     }
     const isOver = data?.isOver === true
-    await change($, now => (!isOver ? (now?.target === target ? null : now) : now?.target === target ? now : placeFor(Number(chip[2]), target)))
+    await change($, async now => {
+      if (!isOver) return now?.target === target ? null : now
+      if (now?.target === target) return now
+      if (chip[1] !== 'chip') await catchUp($)
+      return placeFor(Number(chip[2]), target)
+    })
     return result
   })
 

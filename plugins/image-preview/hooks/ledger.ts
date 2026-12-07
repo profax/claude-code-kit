@@ -15,10 +15,10 @@ type OnScreen = NonNullable<Row['props']['onScreen']>
 
 /**
  * A transcript row: what it is, when it was first drawn and how many rows had been first drawn by
- * its latest drawing, which of its rows are on screen, and the text of a composer prompt with
- * `[Image #N]` in it.
+ * its latest drawing, which of its rows are on screen, the text of a composer prompt with
+ * `[Image #N]` in it, and of a prompt whether it is stored or, as `sift` finds, waits in the queue.
  */
-type Noted = { component: Row['component']; seen: number; drawnAt: number; onScreen: OnScreen | null | undefined; text?: string }
+type Noted = { component: Row['component']; seen: number; drawnAt: number; onScreen: OnScreen | null | undefined; text?: string; isStored?: boolean; isWaiting?: boolean }
 
 /**
  * The message a row draws, as the transcript keeps it: a message row's id is the message's uuid
@@ -103,10 +103,12 @@ export class Ledger {
   /**
    * A row the engine drew under a temporary id and then replaced: a prompt before it is stored
    * (`placeholder`, replaced by the very next row) and a new tool group (`collapsed-toolu_…`,
-   * replaced by the next tool group row drawn or at the end of its turn). The engine never draws a
-   * replaced row again, so its last place on screen would inflate the count of lines for good.
+   * replaced by the next tool group row drawn or at the end of its turn). So is a prompt waiting in
+   * the queue (`sift`). The engine never draws a replaced row again, so its last place on screen
+   * would inflate the count of lines for good.
    */
   isReplaced (requestId: string, row: Noted) {
+    if (row.isWaiting) return true
     if (requestId === 'placeholder') return this.seenRows > row.drawnAt
     if (!requestId.startsWith('collapsed-toolu_')) return false
     for (const other of this.rows.values()) {
@@ -136,6 +138,21 @@ export class Ledger {
   learnQueued (queued: readonly Queued[]) {
     for (const { uuid, after } of queued) this.#queued.set(messageOf(uuid), after.map(messageOf))
     this.#order = undefined
+  }
+
+  /**
+   * Tells the prompts of the transcript from those in the queue, once all that is stored has been
+   * learnt: the engine draws a prompt in the queue under an id of its own, another each time it is
+   * drawn anew, and under the id it is stored with only when it is sent (Claude Code 2.1.337). A
+   * prompt once found stored stays so when the messages are forgotten.
+   */
+  sift () {
+    for (const [id, row] of this.rows) {
+      if (row.component !== 'UserMessage') continue
+      const key = messageOf(id)
+      row.isStored ||= this.#places.has(key) || this.#queued.has(key)
+      row.isWaiting = !row.isStored
+    }
   }
 
   /** Whether a prompt row was drawn that neither a message nor a queued prompt learnt places. */
@@ -251,9 +268,12 @@ export class Ledger {
       return under < MIN_CARD_ROWS ? null : { id, target, host: lowest![0], rows: under, edge: 'last' }
     }
     const message = showing[at]![1].onScreen
+    // More rows than the screen holds: some are gone and the engine has not said so, on either side.
+    // A card taller than its room the engine moves whole, onto the prompt.
+    const gone = Math.max(0, count(showing) - room)
     // Never over the logo: Claude Code does not draw it again, and what a card leaves there stays.
-  const above = message.first > 0 ? 0 : Math.min(room, count(showing.slice(0, at)) + 1)
-    const under = Math.min(room, count(showing.slice(at + 1)))
+    const above = message.first > 0 ? 0 : Math.min(room, count(showing.slice(0, at)) + 1 - gone)
+    const under = Math.min(room, count(showing.slice(at + 1)) - gone)
     if (Math.max(above, under) < MIN_CARD_ROWS) return null
     return above >= under
       ? { id, target, host: prompt, rows: above, edge: 'first' }
