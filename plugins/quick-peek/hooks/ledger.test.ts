@@ -13,8 +13,8 @@ function ledger (screenRows = 40) {
   return noted
 }
 
-const row = (requestId: string, component: Transcript['component'], onScreen: Lines) =>
-  ({ requestId, component, surface: 'terminal', props: { text: 'Done.', onScreen } }) as unknown as Transcript
+const row = (requestId: string, component: Transcript['component'], onScreen: Lines, text = 'Done.') =>
+  ({ requestId, component, surface: 'terminal', props: { text, onScreen } }) as unknown as Transcript
 
 test('a card goes above its path where the rows above hold it', () => {
   const noted = ledger()
@@ -56,6 +56,17 @@ test('a tool group the engine drew first under its tool\'s id counts once while 
   noted.note(row('collapsed-toolu_01Ab', 'ToolGroup', { first: 0, last: 1, of: 2 }))
   noted.note(row('collapsed-5f0c2b1e', 'ToolGroup', { first: 0, last: 2, of: 3 }))
   expect(noted.after('r-1')).toEqual([{ id: 'collapsed-5f0c2b1e', rows: 3, foot: 3 }])
+})
+
+test('a prompt counts once, however often the engine drew it while it waited in the queue', () => {
+  const noted = ledger()
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
+  // Claude Code 2.1.337 draws a prompt in the queue under an id of its own, another each time it is
+  // drawn anew, and under the id it is stored with once it is sent.
+  noted.note(row('tmp-1', 'UserMessage', { first: 0, last: 1, of: 2 }, 'And this?'))
+  noted.note(row('tmp-2', 'UserMessage', { first: 0, last: 1, of: 2 }, 'And this?'))
+  noted.note(row('m-2', 'UserMessage', { first: 0, last: 1, of: 2 }, 'And this?'))
+  expect(noted.after('r-1')).toEqual([{ id: 'm-2', rows: 2, foot: 2 }])
 })
 
 test('a card above the path when the reply\'s place on screen is not known', () => {
