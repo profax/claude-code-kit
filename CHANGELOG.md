@@ -3,6 +3,17 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.13 (2026-12-07)
+
+- **quick-peek**: the card of a picture or a PDF is as wide as the picture,
+  and the picture takes up to 24 rows instead of 12. The card of a wide, low
+  picture stands right over its path.
+- **quick-peek**: a card no longer shows twice when Claude Code draws rows
+  it tells no plugin about, such as a Stop hook's words under a reply.
+- **image-preview**: the card of a prompt sent from the queue no longer
+  covers the prompt, in new sessions too. A prompt still waiting in the
+  queue opens no card, since Claude Code cuts it to the prompt's own rows.
+
 ## 0.1.12 (2026-12-04)
 
 - **quotaline**: `quotaline --setup` takes a status line that names this
