@@ -641,6 +641,40 @@ test('the card of a panorama, low at full width, stands right over its path', as
   expect(card.props.top).toBe(-4)
 })
 
+/** The rows of the picture on the card in `ui`, and the card's top from its path's row. */
+async function pictureRows (ui: Awaited<ReturnType<typeof shownAt>>) {
+  const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
+  const image = await ui.find({ type: 'Image' })
+  return { top: card.props.top, rows: image?.props.rows }
+}
+
+test('a picture that fits on the reply\'s own lines smaller stays on them, and no row under the reply draws it again', async ($, on) => {
+  // Seen in Ghostty: the engine draws what a Stop hook said under the reply and tells no plugin of
+  // it. The row under that drew the card again, as many lines too low as the hook's words took.
+  const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' } })
+  await startSession($)
+  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 7, last: 9, of: 10 })
+  const text = [`Saved: ${PHOTO}`, ...Array.from({ length: 10 }, () => 'Nada más.')].join('\n\n')
+  const ui = await shownAt($, 'a-1', text, { first: 0, last: 20, of: 21 })
+  // Seven lines of the hook's, then the last row.
+  const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 1, of: 2 })
+  await w.clock.settle()
+  expect(await pictureRows(ui)).toEqual({ top: 1, rows: 19 })
+  expect((await below.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute')).toEqual([])
+})
+
+test('a card does not reach under its reply while the rows the plugin knows of do not fill the screen', async ($, on) => {
+  // The transcript fills the screen, so the engine draws something else there, maybe right under
+  // the reply: where the rows after it stand is not known.
+  world(on)
+  await startSession($)
+  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 7, last: 9, of: 10 })
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 21, of: 22 })
+  expect(await cardRows(ui)).toEqual({ top: -3, bottom: 0, lines: 2 })
+  expect((await below.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute')).toEqual([])
+})
+
 test('a picture keeps a card without the picture where the terminal draws none', async ($, on) => {
   const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'Apple_Terminal' } })
   await startSession($)
