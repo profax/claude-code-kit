@@ -28,10 +28,10 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 
 /**
  * Everything beneath the plugin: the session (its folder lost when `cwdError` is given), the files that
- * are there, the programs it runs (those in `failing` exit 1), what the engine draws, and the lines
- * the plugin logs.
+ * are there, the programs it runs (those in `failing` exit 1), the size in `pixels` of every picture
+ * they write, what the engine draws, and the lines the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [] }: { env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800] }: { env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -68,8 +68,8 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     const path = asked(e.path)
     if (path === SOURCE || path === WIN_SOURCE) return { value: CODE }
     if (path === ENV) return { value: 'API_TOKEN=sk-live-0123456789\n' }
-    // The PNG a reader wrote of a portrait photo: only its header's size matters here.
-    if (path.endsWith('.png')) return { value: { base64: pngHeader(600, 800) } }
+    // The PNG a reader wrote, by default of a portrait photo: only its header's size matters here.
+    if (path.endsWith('.png')) return { value: { base64: pngHeader(...pixels) } }
     return { deny: `ENOENT: ${e.path}` }
   })
   on('ui.render', ($, e) => {
@@ -599,6 +599,17 @@ for (const platform of ['macos', 'linux'] as const) {
     expect(await ui.find({ type: 'Text', text: /invoice\.pdf · 12\.0 MB · / })).toBeDefined()
   })
 }
+
+test('the card of a panorama, low at full width, stands right over its path', async ($, on) => {
+  const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 160] })
+  await startSession($)
+  const ui = await reply($, `Saved: ${PHOTO}`)
+  await w.clock.settle()
+  // 58 columns, the reply's width, take 3 rows: with the title the card is 4 rows tall.
+  expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { columns: 58, rows: 3 } })
+  const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
+  expect(card.props.top).toBe(-4)
+})
 
 test('a picture keeps a card without the picture where the terminal draws none', async ($, on) => {
   const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'Apple_Terminal' } })
