@@ -3,6 +3,19 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.15 (2026-12-08)
+
+- **image-preview** and **quick-peek**: after a jump to the top of the
+  transcript or a look at the Ctrl+O view, cards keep their full size. Before,
+  they shrank or didn't open for the rest of the session.
+- **image-preview**: the card of a prompt with a tool's output under it no
+  longer covers its label or closes by itself.
+- **image-preview**: the Jump to bottom button no longer covers the lower edge
+  of a card.
+- **image-preview**: in Ghostty and kitty, the pictures on a resumed session's
+  first screen are drawn by the terminal, sharp and at once, not in colored
+  cells.
+
 ## 0.1.14 (2026-12-08)
 
 - **quotaline** updates itself: once a day in the background, and at once
