@@ -8,10 +8,10 @@
 mod update;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -52,6 +52,21 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// Starts a program this test has just written. A process that another test
+/// starts at the same moment holds a copy of the file open for writing until
+/// it becomes its own program, and Linux doesn't run such a file.
+fn spawn(command: &mut Command) -> Child {
+    for _ in 0..100 {
+        match command.spawn() {
+            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            started => return started.unwrap(),
+        }
+    }
+    panic!("the program stays busy");
 }
 
 /// Serves the files of `dir` by their names, and leads `releases/latest` to
@@ -196,16 +211,16 @@ fn a_newer_release_takes_the_place_of_the_program() {
 fn a_running_program_is_replaced_and_goes_on() {
     let machine = Machine::new();
     fs::copy(env!("CARGO_BIN_EXE_quotaline"), machine.exe()).unwrap();
-    let mut running = Command::new(machine.exe())
-        .env("HOME", &machine.state.0)
-        .env("USERPROFILE", &machine.state.0)
-        .env("LOCALAPPDATA", &machine.state.0)
-        .env("XDG_CACHE_HOME", &machine.state.0)
-        .env("CLAUDE_CONFIG_DIR", &machine.state.0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut running = spawn(
+        Command::new(machine.exe())
+            .env("HOME", &machine.state.0)
+            .env("USERPROFILE", &machine.state.0)
+            .env("LOCALAPPDATA", &machine.state.0)
+            .env("XDG_CACHE_HOME", &machine.state.0)
+            .env("CLAUDE_CONFIG_DIR", &machine.state.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    );
     assert_eq!(
         machine.updater("0.0.1").run(),
         Ok(Outcome::Updated(VERSION.to_owned()))
