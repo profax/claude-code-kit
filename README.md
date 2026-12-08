@@ -270,8 +270,8 @@ limits of any subscription login on the machine.
   you agree. Then it runs `claude plugin list --json`, and `claude plugin
   uninstall` for a plugin that shows the same numbers only after you agree.
   Taken from a release, it also asks `github.com` for the latest one once a
-  day and sends nothing of yours with that; `quotaline/update` in the cache
-  folder keeps the time of the last check and why it failed.
+  day and sends nothing of yours with that; a file named `update` next to
+  `limits.json` keeps the time of the last check and why it failed.
 - `image-preview` reads the images Claude Code stored for the session and
   writes resized copies next to them, in the session's temp folder. It runs
   ImageMagick, `sips` or PowerShell to read an image, and the system viewer
