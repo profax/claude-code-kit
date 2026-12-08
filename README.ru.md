@@ -1,12 +1,14 @@
+<div align="center">
+
 [English](README.md) | **Русский**
 
-<img src="docs/logo/logo.png" alt="" width="96" height="96">
-
-# claude-code-kit
+<img src="docs/readme/header.ru.png" alt="claude-code-kit. Картинки, карточки файлов и лимиты прямо в Claude Code">
 
 [![CI](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/profax/claude-code-kit)](https://github.com/profax/claude-code-kit/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+</div>
 
 Три дополнения к Claude Code в терминале: посмотреть вставленную картинку до
 отправки, заглянуть в файл, который назван в ответе, и держать лимиты в

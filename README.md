@@ -1,12 +1,14 @@
+<div align="center">
+
 **English** | [Русский](README.ru.md)
 
-<img src="docs/logo/logo.png" alt="" width="96" height="96">
-
-# claude-code-kit
+<img src="docs/readme/header.en.png" alt="claude-code-kit. Image previews, file cards, and your limits in Claude Code">
 
 [![CI](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/profax/claude-code-kit)](https://github.com/profax/claude-code-kit/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+</div>
 
 Three additions to Claude Code in the terminal: look at a pasted image before
 you send it, peek into a file a reply names, and keep your limits in the

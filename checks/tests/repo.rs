@@ -52,6 +52,8 @@ const BINARY: &[&str] = &[
     "docs/logo/logo-300.png",
     "docs/logo/logo.png",
     "docs/logo/social-preview.png",
+    "docs/readme/header.en.png",
+    "docs/readme/header.ru.png",
     "docs/screenshot.png",
 ];
 
