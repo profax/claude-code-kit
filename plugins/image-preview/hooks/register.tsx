@@ -282,14 +282,30 @@ async function recount ($: Engine, prompt: string) {
 
 let detecting: Promise<void> | undefined
 
+/** How the terminal shows a picture, by what it and the user put in the environment. */
+async function graphicsOf ($: Engine): Promise<typeof graphics> {
+  const [program, term, kittyWindow, forceImages, tmux] = await Promise.all([
+    $.env.get('TERM_PROGRAM'),
+    $.env.get('TERM'),
+    $.env.get('KITTY_WINDOW_ID'),
+    $.env.get('CLAUDE_CODE_FORCE_TERMINAL_IMAGES'),
+    $.env.get('TMUX')
+  ])
+  // Inside tmux the terminal's own variables are still there, but tmux passes no pictures through
+  // and the engine draws none: the card would hold the picture's name alone.
+  const isNative = tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)
+  return isNative ? 'file' : /^(1|true|yes|on)$/i.test(forceImages ?? '') ? 'bytes' : 'none'
+}
+
 /**
- * Learns the system, once a session: whatever builds a path or runs a program waits for it, since
- * a resumed session draws its prompts before its start is over.
+ * Learns the system and the terminal, once a session: whatever builds a path, runs a program or reads
+ * a picture waits for it, since a resumed session draws its prompts before its start is over.
  */
 function detect ($: Engine) {
-  return (detecting ??= systemOf($).then(found => {
+  return (detecting ??= Promise.all([systemOf($), graphicsOf($)]).then(([found, shows]) => {
     system = found
     sep = system === 'windows' ? '\\' : '/'
+    graphics = shows
   }))
 }
 
@@ -646,19 +662,7 @@ export const register: Register = (on) => {
     const result = await next(e)
     // Not awaited: the list of plugins takes a second, and the session must not wait for it.
     if (e.isInteractive) void checkConflicts($)
-    const [program, term, kittyWindow, forceImages, tmux, sshConnection, sshTty] = await Promise.all([
-      $.env.get('TERM_PROGRAM'),
-      $.env.get('TERM'),
-      $.env.get('KITTY_WINDOW_ID'),
-      $.env.get('CLAUDE_CODE_FORCE_TERMINAL_IMAGES'),
-      $.env.get('TMUX'),
-      $.env.get('SSH_CONNECTION'),
-      $.env.get('SSH_TTY')
-    ])
-    // Inside tmux the terminal's own variables are still there, but tmux passes no pictures through
-    // and the engine draws none: the card would hold the picture's name alone.
-    const isNative = tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)
-    graphics = isNative ? 'file' : /^(1|true|yes|on)$/i.test(forceImages ?? '') ? 'bytes' : 'none'
+    const [sshConnection, sshTty] = await Promise.all([$.env.get('SSH_CONNECTION'), $.env.get('SSH_TTY')])
     forgetSystem()
     detecting = undefined
     await detect($)
