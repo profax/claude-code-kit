@@ -473,7 +473,11 @@ fn release_archives() -> Vec<String> {
     let mut found: Vec<String> = read(".github/workflows/release.yml")
         .lines()
         .filter_map(|line| {
-            let target = line.split("target: ").nth(1)?.split([' ', '}']).next()?;
+            let target = line
+                .split("target: ")
+                .nth(1)?
+                .split([' ', ',', '}'])
+                .next()?;
             let kind = if line.contains("os: windows") {
                 "zip"
             } else {

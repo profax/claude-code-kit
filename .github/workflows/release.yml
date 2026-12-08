@@ -63,7 +63,9 @@ jobs:
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          # crt-static: without it the program needs VCRUNTIME140.dll, which
+          # a clean Windows doesn't have
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, rustflags: "-C target-feature=+crt-static" }
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -75,6 +77,7 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       # nosemgrep: github-actions-mutable-action-tag
       - uses: actions/checkout@v7
@@ -94,6 +97,14 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then program="$program.exe"; fi
           got=$("$program" --version)
           test "$got" = "quotaline ${GITHUB_REF_NAME#v}" || { echo "the build says '$got', the tag is $GITHUB_REF_NAME"; exit 1; }
+      # The C runtime is linked in: a clean Windows has no VCRUNTIME140.dll,
+      # and the runner has one, so the step above passes without it
+      - if: runner.os == 'Windows'
+        name: The build needs no Visual C++ runtime
+        run: |
+          program="target/$TARGET/release/quotaline.exe"
+          grep -qai 'kernel32\.dll' "$program" || { echo "no imports found in $program: the check is blind"; exit 1; }
+          if grep -aoi 'vcruntime[0-9_]*\.dll' "$program"; then exit 1; fi
       - name: Pack with its checksum
         run: |
           name="quotaline-${GITHUB_REF_NAME#v}-$TARGET"
