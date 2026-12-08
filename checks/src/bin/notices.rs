@@ -45,24 +45,44 @@ fn files_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// The license files at the top of a library and in its `LICENSES` folder
-fn license_texts(dir: &Path) -> Result<Vec<String>, String> {
-    let mut texts = vec![];
+/// Adds the license files under `dir`, and every file of a `LICENSES` folder
+fn collect(dir: &Path, all: bool, texts: &mut Vec<String>) -> Result<(), String> {
     for path in files_in(dir)? {
         let name = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .to_lowercase();
-        if path.is_dir() && name == "licenses" {
-            for inner in files_in(&path)?.iter().filter(|p| p.is_file()) {
-                texts.push(read(inner)?);
+        if path.is_dir() {
+            // tools the author ran, packed by mistake
+            if name != "node_modules" {
+                collect(&path, name == "licenses", texts)?;
             }
-        } else if path.is_file() && NAMES.iter().any(|n| name.starts_with(n)) {
+            continue;
+        }
+        let code = path
+            .extension()
+            .is_some_and(|e| ["rs", "c", "h", "py"].iter().any(|code| e == *code));
+        if all || !code && NAMES.iter().any(|n| name.starts_with(n)) {
             texts.push(read(&path)?);
         }
     }
     texts.retain(|text| !text.is_empty());
+    Ok(())
+}
+
+/// A library's own license, then those of the code it carries inside, such as
+/// a C library with another author. No text of its own means none at all: the
+/// inner ones don't stand for it.
+fn license_texts(dir: &Path) -> Result<Vec<String>, String> {
+    let own = files_in(dir)?.iter().any(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        NAMES.iter().any(|n| name.to_lowercase().starts_with(n))
+    });
+    let mut texts = vec![];
+    if own {
+        collect(dir, false, &mut texts)?;
+    }
     Ok(texts)
 }
 
@@ -226,6 +246,28 @@ mod tests {
         );
         assert!(text.contains("\n\na 2\nb 1\n\nMIT\n"), "{text}");
         assert!(text.contains("\n\nc 3\n\nZlib\n"), "{text}");
+    }
+
+    #[test]
+    fn code_inside_a_library_brings_its_own_license() {
+        let dir = std::env::temp_dir().join(format!("notices-inner-{}", std::process::id()));
+        let put = |path: &str, text: &str| {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
+            fs::write(path, text).expect("the file");
+        };
+        put("c_src/inner/LICENSE", "inner");
+        let without = license_texts(&dir);
+        put("LICENSE-MIT", "own");
+        put("LICENSES/Zlib.txt", "zlib");
+        put("node_modules/tool/LICENSE", "tool");
+        put("src/license.rs", "code");
+        let with = license_texts(&dir);
+        fs::remove_dir_all(&dir).expect("the folder goes away");
+        assert_eq!(without, Ok(vec![]));
+        let mut with = with.expect("the licenses");
+        with.sort();
+        assert_eq!(with, ["inner", "own", "zlib"]);
     }
 
     #[test]
