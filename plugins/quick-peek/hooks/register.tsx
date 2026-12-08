@@ -12,7 +12,7 @@ import { nameOf } from './paths'
 import { fit, forgetPictures } from './picture'
 import { forgetPlans, planOf, statOf } from './plan'
 import type { DrawnItem, Measured, Plan, Target } from './plan'
-import { Ledger, TRANSCRIPT } from './ledger'
+import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
 import { forgetSystem, show } from './system'
@@ -103,17 +103,46 @@ function redrawMoved ($: Engine, requestId: string) {
   }
 }
 
+// The engine draws its rows again within a tenth of a second of being asked; the rest is for a busy
+// machine.
+const RECOUNT_MS = 250
+let isRecounting = false
+// The ledger's `moves` when a recount that found no row gone started: until a row moves, the next
+// would find none either.
+let recountedAt = -1
+
+/**
+ * Learns which rows are on screen now, once more are noted than it holds, and has the cards placed by
+ * them.
+ */
+async function recount ($: Engine) {
+  if (isRecounting || recountedAt === ledger.moves || !ledger.isCrowded()) return
+  isRecounting = true
+  const startedAt = ledger.moves
+  ledger.startRecount()
+  try {
+    $.ui.invalidate('ui.render')
+    await $.clock.sleep(RECOUNT_MS)
+  } finally {
+    isRecounting = false
+    if (ledger.endRecount()) $.ui.invalidate('ui.render')
+    else recountedAt = startedAt
+  }
+  // A row drawn by this recount may have left the screen before its end.
+  await recount($)
+}
+
 const reachOf = (requestId: string) => JSON.stringify(ledger.after(requestId))
 
 /**
- * The cards of other replies that reach over the row `requestId`, drawn again by it: a row paints
+ * The cards of other replies that reach over the row `rowId`, drawn again by it: a row paints
  * over every card drawn before it, so the copy the latest row draws lies over all the text in its
  * place. Each copy stands against the row's foot.
  */
-function copiesIn (ui: Ui, requestId: string) {
+function copiesIn (ui: Ui, rowId: string) {
   const copies: RenderElement[] = []
   for (const [id, reply] of linked) {
-    const foot = id === requestId ? undefined : ledger.after(id).find(row => row.id === requestId)
+    const foot = id === rowId ? undefined : ledger.after(id).find(row => row.id === rowId)
     if (!foot) continue
     for (const card of reply.cards) {
       // A card under the transcript's last line lies under the rows drawn after the reply.
@@ -429,10 +458,14 @@ export const register: Register = (on) => {
   // transcript rows are only noted: they tell how much room there is above a link and below it.
   on('ui.render', { component: [...TRANSCRIPT] }, async ($, e, next) => {
     if (e.surface !== 'terminal' || e.viewport?.isFullscreen !== true) return next(e)
-    if (ledger.note(e)) redrawMoved($, e.requestId)
+    if (ledger.note(e)) {
+      redrawMoved($, e.requestId)
+      // A module unloaded meanwhile ends the wait: it has no card left to place.
+      void recount($).catch(() => undefined)
+    }
     const ui = $.ui.resolve(e)
     const drawn = await drawRow($, e, next)
-    const copies = copiesIn(ui, e.requestId)
+    const copies = copiesIn(ui, rowIdOf(e))
     if (copies.length === 0) return drawn
     const { Box } = ui
     return <Box flexDirection="column">{drawn}{copies}</Box>

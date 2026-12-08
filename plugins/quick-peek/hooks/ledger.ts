@@ -29,13 +29,18 @@ export type Place = { top: number; lines: number } | { under: number; lines: num
  */
 export type Spot = { above: number; lines: number; enough: number }
 
+/** A row's id in the ledger: its `requestId`, marked for a tool's result, drawn under its call's. */
+export const rowIdOf = (e: { component: string; requestId: string }) => e.component === 'ToolResult' ? `result-${e.requestId}` : e.requestId
+
 // Below the last transcript row, at the least: the prompt box with its hints.
 const MIN_BOTTOM_ROWS = 4
 
 export class Ledger {
-  /** Every transcript row drawn, by requestId. */
+  /** Every transcript row drawn, by `rowIdOf`. */
   readonly rows = new Map<string, Seen>()
   seenRows = 0
+  /** Counts every change of what is on screen. */
+  moves = 0
   /** The screen's height; a guess until the engine first says. */
   screenRows = 40
   /**
@@ -44,6 +49,8 @@ export class Ledger {
    * known.
    */
   isBatching = true
+  /** The rows drawn since `startRecount`, while one runs. */
+  #redrawn: Set<string> | undefined
 
   /** Forgets every row: the transcript is drawn anew. */
   clear () {
@@ -54,16 +61,50 @@ export class Ledger {
   /** Notes a transcript row before the first await, so in the transcript's order; true if it has moved. */
   note (e: Transcript) {
     if (e.viewport) this.screenRows = e.viewport.rows
+    const rowId = rowIdOf(e)
+    this.#redrawn?.add(rowId)
     const onScreen = e.props.onScreen
-    const row = this.rows.get(e.requestId)
+    const row = this.rows.get(rowId)
     if (!row) {
-      this.rows.set(e.requestId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, isBatchPrompt: this.isBatching && e.component === 'UserMessage', onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
+      this.moves++
+      this.rows.set(rowId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, isBatchPrompt: this.isBatching && e.component === 'UserMessage', onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
       return true
     }
     row.drawnAt = this.seenRows
     if (row.onScreen?.first === onScreen?.first && row.onScreen?.last === onScreen?.last && row.onScreen?.of === onScreen?.of && (row.onScreen === null) === (onScreen === null)) return false
     row.onScreen = onScreen
+    this.moves++
     return true
+  }
+
+  /** Whether more lines are noted as on screen than the screen holds: some rows have left it unannounced. */
+  isCrowded () {
+    let all = 0
+    for (const [id, row] of this.rows) if (row.onScreen && !this.isReplaced(id, row)) all += row.onScreen.last - row.onScreen.first + 1
+    return all > this.screenRows - MIN_BOTTOM_ROWS
+  }
+
+  /**
+   * Starts a recount: the engine, asked to draw its rows again, draws each it still holds, on screen
+   * or near it, and says where it is. It says nothing of a row it dropped (a jump to the top, the
+   * ctrl+o view), and that row's last place would count as on screen for good.
+   */
+  startRecount () {
+    this.#redrawn = new Set()
+  }
+
+  /** Ends the recount: a row not drawn since it started is no longer on screen. True if there was one. */
+  endRecount () {
+    const redrawn = this.#redrawn
+    this.#redrawn = undefined
+    let hasGone = false
+    if (!redrawn?.size) return hasGone
+    for (const [id, row] of this.rows) {
+      if (!row.onScreen || redrawn.has(id)) continue
+      row.onScreen = undefined
+      hasGone = true
+    }
+    return hasGone
   }
 
   /**
