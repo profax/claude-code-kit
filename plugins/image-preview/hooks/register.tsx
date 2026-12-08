@@ -11,7 +11,7 @@ import { printable } from './printable'
 import { sizeOf } from './size'
 import { forgetSystem, show, systemOf } from './system'
 import type { System } from './system'
-import { Ledger, TRANSCRIPT } from './ledger'
+import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import { forgetReaders, saidBy, write } from './readers'
 import type { Placed, Queued, Row } from './ledger'
 import { idsIn, PROMPT_AT, tokensOn } from './tokens'
@@ -565,7 +565,7 @@ const placeFor = (id: number, target: string): Shown | null => windowed
  * as the prompt's `sent:N`.
  */
 async function chipsUnder ($: Engine, e: Row): Promise<RenderElement[]> {
-  const prompt = ledger.hiddenPromptAbove(e.requestId)
+  const prompt = ledger.hiddenPromptAbove(rowIdOf(e))
   const text = prompt === undefined ? undefined : ledger.rows.get(prompt)?.text
   if (text === undefined) return []
   const all = await read($, pictures)
@@ -598,9 +598,10 @@ async function settle ($: Engine) {
  */
 async function float ($: Engine, e: Row, drawn: RenderElement, overlays: RenderElement[] = []) {
   overlays = [...overlays, ...(await chipsUnder($, e))]
-  const now = (await read($, memberOf(hosting, e))) ? await read($, shown) : null
+  const rowId = rowIdOf(e)
+  const now = (await read($, memberOf(hosting, { requestId: rowId }))) ? await read($, shown) : null
   const onScreen = e.props.onScreen
-  const isHost = now !== null && now.host === e.requestId && !!onScreen
+  const isHost = now !== null && now.host === rowId && !!onScreen
   if (!isHost && overlays.length === 0) return drawn
   const ui = $.ui.resolve(e)
   const { Box } = ui
@@ -611,7 +612,7 @@ async function float ($: Engine, e: Row, drawn: RenderElement, overlays: RenderE
     const bottom = now.edge === 'last' ? onScreen.of - 1 - onScreen.last + (now.lift ?? 0) : onScreen.of - 1
     const picture = (await read($, pictures))[now.id]
     const size = picture && !('error' in picture) ? pictureIn(picture, bounds) : undefined
-    logPlace($, `card ${now.id} on ${e.requestId.slice(0, 13)} ${e.component} ${onScreen.first}-${onScreen.last}/${onScreen.of} at its ${now.edge} row, bottom ${bottom}: room ${now.rows} rows, card ${size ? `${size.rows + CARD_ROWS} rows (picture ${size.columns}x${size.rows})` : '1 row'}; ${ledger.describe()}`)
+    logPlace($, `card ${now.id} on ${rowId.slice(0, 13)} ${e.component} ${onScreen.first}-${onScreen.last}/${onScreen.of} at its ${now.edge} row, bottom ${bottom}: room ${now.rows} rows, card ${size ? `${size.rows + CARD_ROWS} rows (picture ${size.columns}x${size.rows})` : '1 row'}; ${ledger.describe()}`)
     floating = (
       <Box key={`float-${now.id}`} position="absolute" bottom={bottom} left={0}>
         {card(ui, await read($, pictures), now.id, bounds)}

@@ -20,13 +20,16 @@ type OnScreen = NonNullable<Row['props']['onScreen']>
  */
 type Noted = { component: Row['component']; seen: number; drawnAt: number; onScreen: OnScreen | null | undefined; text?: string; isStored?: boolean; isWaiting?: boolean }
 
+/** A row's id in the ledger: its `requestId`, marked for a tool's result, drawn under its call's. */
+export const rowIdOf = (e: { component: string; requestId: string }) => e.component === 'ToolResult' ? `result-${e.requestId}` : e.requestId
+
 /**
  * The message a row draws, as the transcript keeps it: a message row's id is the message's uuid
  * with its last group zeroed (Claude Code 2.1.332), a tool group's that of a message in it after
- * `collapsed-`, a tool row's the call's id.
+ * `collapsed-`, a tool row's the call's id, a result's after `result-` (`rowIdOf`).
  */
-const messageOf = (requestId: string) => {
-  const id = requestId.startsWith('collapsed-') ? requestId.slice('collapsed-'.length) : requestId
+const messageOf = (rowId: string) => {
+  const id = rowId.replace(/^(collapsed|result)-/, '')
   return id.startsWith('toolu_') ? id : id.slice(0, 23)
 }
 
@@ -45,7 +48,7 @@ export type Queued = { uuid: string; after: readonly string[] }
 const MIN_CARD_ROWS = 6
 
 export class Ledger {
-  /** Every transcript row drawn, by requestId. */
+  /** Every transcript row drawn, by `rowIdOf`. */
   readonly rows = new Map<string, Noted>()
   seenRows = 0
   /** Set when a row was drawn that no message read so far places: `learn` the newer messages. */
@@ -82,15 +85,16 @@ export class Ledger {
       this.screenRows = e.viewport.rows
       this.moves++
     }
-    this.#redrawn?.add(e.requestId)
+    const rowId = rowIdOf(e)
+    this.#redrawn?.add(rowId)
     const onScreen = e.props.onScreen
-    const row = this.rows.get(e.requestId)
+    const row = this.rows.get(rowId)
     if (!row) {
       const seen = this.seenRows++
       const text = e.component === 'UserMessage' && e.props.origin.kind === 'composer' && idsIn(e.props.text).length > 0 ? e.props.text : undefined
-      this.rows.set(e.requestId, { component: e.component, seen, drawnAt: this.seenRows, onScreen, ...(text !== undefined && { text }) })
+      this.rows.set(rowId, { component: e.component, seen, drawnAt: this.seenRows, onScreen, ...(text !== undefined && { text }) })
       this.#order = undefined
-      if (!this.#places.has(messageOf(e.requestId))) this.isBehind = true
+      if (!this.#places.has(messageOf(rowId))) this.isBehind = true
       this.moves++
       return false
     }
@@ -231,14 +235,14 @@ export class Ledger {
   }
 
   /**
-   * The composer prompt with labels right above transcript row `requestId`, while the engine draws
+   * The composer prompt with labels right above transcript row `rowId`, while the engine draws
    * that prompt outside the viewport (`onScreen` null). Its rows may be gone under the top row while
    * the list of its images, drawn by the engine between it and this row, still shows: the engine
    * then hit-tests nothing the prompt drew, its chips over the list included.
    */
-  hiddenPromptAbove (requestId: string) {
+  hiddenPromptAbove (rowId: string) {
     const order = this.order()
-    const mine = order.get(requestId)
+    const mine = order.get(rowId)
     if (mine === undefined) return undefined
     let above: string | undefined
     let aboveAt = -Infinity
