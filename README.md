@@ -361,3 +361,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
 [MIT](LICENSE). The plugins started from `image-preview` and `quick-peek` in
 [better-claude](https://github.com/midudev/better-claude) by Miguel Ángel
 Durán, also MIT; its notice is in [plugins/LICENSE](plugins/LICENSE).
+
+Starting with the release after 0.1.15, each quotaline archive also carries
+the licenses of the libraries built into the program, in
+`THIRD-PARTY-LICENSES.txt` and `COPYRIGHT-library.html`.

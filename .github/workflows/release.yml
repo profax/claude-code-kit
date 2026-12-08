@@ -115,6 +115,9 @@ jobs:
           name="quotaline-${GITHUB_REF_NAME#v}-$TARGET"
           mkdir "$name"
           cp LICENSE "$name/"
+          # The libraries inside the program ask for their notices in every copy
+          cargo run --locked -p checks --bin notices -- quotaline "$TARGET" "$name/THIRD-PARTY-LICENSES.txt"
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$name/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/$TARGET/release/quotaline.exe" "$name/"
             7z a "$name.zip" "$name" > /dev/null

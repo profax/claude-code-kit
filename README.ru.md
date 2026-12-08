@@ -366,3 +366,7 @@ claude plugin update quick-peek@claude-code-kit
 [better-claude](https://github.com/midudev/better-claude), автор Miguel Ángel
 Durán, тоже MIT; текст его лицензии с именем автора лежит в
 [plugins/LICENSE](plugins/LICENSE).
+
+Начиная с выпуска после 0.1.15 в каждом архиве quotaline лежат и лицензии
+библиотек, встроенных в программу: `THIRD-PARTY-LICENSES.txt` и
+`COPYRIGHT-library.html`.

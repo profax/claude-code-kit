@@ -492,6 +492,33 @@ fn release_archives() -> Vec<String> {
     found
 }
 
+/// A release stops when a library has no license text: CI tells it at the
+/// change that brings the library in.
+#[test]
+fn every_library_of_a_release_has_its_license() {
+    let targets: Vec<String> = release_archives()
+        .iter()
+        .filter_map(|name| name.strip_prefix("quotaline-<version>-")?.split('.').next())
+        .map(str::to_owned)
+        .collect();
+    assert!(!targets.is_empty(), "release.yml builds no archive");
+    for target in targets {
+        let file = std::env::temp_dir().join(format!("notices-{}-{target}", std::process::id()));
+        let out = Command::new(env!("CARGO_BIN_EXE_notices"))
+            .args(["quotaline", &target])
+            .arg(&file)
+            .current_dir(root())
+            .output()
+            .expect("notices runs");
+        let why = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{target}: {why}");
+        let text = std::fs::read_to_string(&file).expect("the licenses");
+        std::fs::remove_file(&file).expect("the file goes away");
+        assert!(text.contains("serde_json "), "{target}: {text}");
+        assert_eq!(text.contains("musl libc"), target.contains("musl"));
+    }
+}
+
 /// A reader picks the archive from the READMEs' table: it must list every
 /// archive a release carries, and nothing else.
 #[test]

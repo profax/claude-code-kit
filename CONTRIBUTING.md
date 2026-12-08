@@ -15,7 +15,10 @@ first so we can agree on the approach before you write it.
   the same modules in both plugins, since neither can import from the other;
   `cargo test -p checks` keeps the two copies of each equal.
 - `quotaline/`: the status line, a Rust program.
-- `checks/`: tests of the repository itself.
+- `checks/`: tests of the repository itself, and `notices`, which writes the
+  licenses of the libraries built into quotaline for a release.
+- `licenses/`: license texts that a library doesn't ship in its package. The
+  checks name the file when one is missing.
 
 ## Checks
 
