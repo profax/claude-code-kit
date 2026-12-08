@@ -873,6 +873,18 @@ test('a prompt a resumed session draws before its start has told the system wait
   expect(w.runs.filter(argv => ['id', 'mkdir', 'uname', 'convert'].includes(argv[0]!))).toEqual([])
 })
 
+test('in Ghostty the terminal draws a picture read before a resumed session\'s start has told the terminal', async ($, on) => {
+  const w = world(on, { files: { '1.png': 2048 }, env: { TERM_PROGRAM: 'ghostty' } })
+  await reply($, 'a-0', { first: 0, last: 14, of: 15 })
+  const message = await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 })
+  await w.clock.settle()
+  await startSession($)
+  await w.clock.settle()
+
+  await hover(w, message, 'sent:1')
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ type: 'Image' })
+})
+
 test('a picture still being read when a resumed session starts is kept, not dropped as another session\'s', async ($, on) => {
   const w = world(on, { env: WSL, missing: ['magick', 'convert'], readingMs: 3000 })
   const message = await sent($, 'look [Image #1]', { first: 0, last: 3, of: 4 })
