@@ -413,6 +413,25 @@ test('rows that left the screen unannounced, on a jump to the top or in the ctrl
   expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 16 - 3 } })
 })
 
+test('a tool call and its result, drawn under one id, are two rows: both count, and one holds the card', async ($, on) => {
+  const w = world(on, { files: { '1.png': 2048 }, pixels: TALL })
+  await running($, w.clock)
+  const message = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 })
+  const call = await $.ui.mount({ plugin: 'image-preview', surface: 'terminal', component: 'ToolUse', requestId: 'toolu_01Ab', props: { tool: 'Bash', input: { command: 'ls' }, onScreen: { first: 0, last: 2, of: 3 } } as never, viewport: SCREEN })
+  const result = await $.ui.mount({ plugin: 'image-preview', surface: 'terminal', component: 'ToolResult', requestId: 'toolu_01Ab', props: { tool: 'Bash', input: { command: 'ls' }, onScreen: { first: 0, last: 9, of: 10 } } as never, viewport: SCREEN })
+  await w.clock.settle()
+
+  await hover(w, message, 'sent:1')
+  expect(await call.find({ key: 'float-1' })).toBeUndefined()
+  expect(await result.find({ key: 'image-1' })).toMatchObject({ props: { rows: 3 + 10 - 3 } })
+
+  // Drawn again where they were, they have not moved: the card stays.
+  await call.redraw()
+  await result.redraw()
+  await w.clock.advance(500)
+  expect(await result.find({ key: 'float-1' })).toBeDefined()
+})
+
 test('a sent prompt at the top of the screen opens its card under its list, on the lowest row', async ($, on) => {
   const w = world(on, { files: { '1.png': 2048 } })
   await running($, w.clock)
