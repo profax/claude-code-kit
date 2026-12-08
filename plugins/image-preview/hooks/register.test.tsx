@@ -181,6 +181,13 @@ const reply = ($: Engine, requestId: string, onScreen: Shown, viewport = SCREEN)
 const point = (ui: { pointer: (event: { type: 'enter' | 'leave'; x: number; y: number; in?: string }) => Promise<void> }, chip: string, type: 'enter' | 'leave' = 'enter') =>
   ui.pointer({ type, x: 0, y: 0, in: chip })
 
+/** The pointer onto a sent prompt's chip, until the rows drawn anew for its card have come. */
+const hover = async (w: { clock: { advance: (ms: number) => Promise<void> } }, ui: Parameters<typeof point>[0], chip: string) => {
+  const opened = point(ui, chip)
+  await w.clock.advance(400)
+  await opened
+}
+
 test('a pasted image gets a chip above the prompt, its card shown while the pointer is on it', async ($, on) => {
   const w = world(on, { draft: 'what is wrong here? [Image #1]' })
   await startSession($)
@@ -365,7 +372,7 @@ test('where a card floats goes to the debug log once, with the rows it was measu
   await reply($, 'a-1', { first: 0, last: 3, of: 4 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   await message.drawn()
   await w.clock.settle()
   expect(w.logs.filter(line => line.text.startsWith('card '))).toEqual([{
@@ -382,12 +389,28 @@ test('a sent prompt\'s chip opens its card just above the prompt, never over its
   const after = await reply($, 'a-1', { first: 0, last: 3, of: 4 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   expect(keyed(await message.drawn(), 'float-1')).toMatchObject({ props: { position: 'absolute', bottom: 2 } })
   expect(await after.find({ key: 'float-1' })).toBeUndefined()
 
   await point(message, 'sent:1', 'leave')
   expect(await message.find({ key: 'float-1' })).toBeUndefined()
+})
+
+test('rows that left the screen unannounced, on a jump to the top or in the ctrl+o view, take no room from a card', async ($, on) => {
+  const w = world(on, { files: { '1.png': 2048 }, pixels: TALL })
+  await running($, w.clock)
+  // The engine tells of a row that scrolls over the screen's edge, not of one it stops drawing.
+  const gone = await Promise.all(['b-0', 'b-1', 'b-2'].map(id => reply($, id, { first: 0, last: 19, of: 20 })))
+  for (const row of gone) await row.unmount()
+  await reply($, 'a-0', { first: 0, last: 14, of: 15 })
+  const message = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 })
+  await reply($, 'a-1', { first: 0, last: 9, of: 10 })
+  await w.clock.settle()
+
+  await hover(w, message, 'sent:1')
+  // The reply's 15 rows and the prompt's own empty top row.
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 16 - 3 } })
 })
 
 test('a sent prompt at the top of the screen opens its card under its list, on the lowest row', async ($, on) => {
@@ -398,7 +421,7 @@ test('a sent prompt at the top of the screen opens its card under its list, on t
   const after = await reply($, 'a-1', { first: 0, last: 19, of: 20 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   expect(await message.find({ key: 'float-1' })).toBeUndefined()
   expect(keyed(await after.drawn(), 'float-1')).toMatchObject({ props: { position: 'absolute', bottom: 0 } })
 })
@@ -418,7 +441,7 @@ test('scrolled until a sent prompt\'s rows are under the top row and only its li
   expect(keyed(await after.drawn(), 'under-1')).toMatchObject({ props: { position: 'absolute', top: -1, left: 5 } })
   expect(await after.find({ key: 'list:1' })).toMatchObject({ type: 'Client' })
 
-  await point(after, 'list:1')
+  await hover(w, after, 'list:1')
   // The reply's ten rows hold the card, frame and caption included; the list's row above stays clear.
   expect(keyed(await after.drawn(), 'float-1')).toMatchObject({ props: { position: 'absolute', bottom: 0 } })
   expect(await after.find({ key: 'image-1' })).toMatchObject({ props: { rows: 10 - 3 } })
@@ -438,7 +461,7 @@ test('the card a sent prompt opened closes once the transcript moves: its chip m
   await reply($, 'a-0', { first: 0, last: 14, of: 15 })
   const message = await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 })
   await w.clock.settle()
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   expect(await message.find({ key: 'float-1' })).toBeDefined()
 
   await reply($, 'a-1', { first: 0, last: 3, of: 4 })
@@ -487,12 +510,12 @@ test('moving from one listed image to the next opens the next card, the leave an
   const message = await sent($, 'look at [Image #1] and [Image #2]', { first: 0, last: 2, of: 3 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   await point(message, 'sent:1', 'leave')
-  await point(message, 'sent:2')
+  await hover(w, message, 'sent:2')
   expect(await message.find({ type: 'Text', text: /^\[Image #2\] PNG/ })).toBeDefined()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   await point(message, 'sent:2', 'leave')
   expect(await message.find({ type: 'Text', text: /^\[Image #1\] PNG/ })).toBeDefined()
 })
@@ -510,7 +533,7 @@ test('rows a resumed session draws a block at a time, the newest first, stand in
   const last = await reply($, 'a-1', { first: 0, last: 9, of: 10 })
   await w.clock.advance(1000)
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   if (isRead) {
     // The prompt's rows above it are the first prompt's, the first reply's and the turn's duration:
     // 15 rows, more than under it.
@@ -541,7 +564,7 @@ test('a prompt queued while a turn ran stands where the session\'s file stored i
   const last = await reply($, 'a-3', { first: 0, last: 11, of: 12 })
   await w.clock.advance(1000)
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   if (isRead) {
     // Above the prompt the first reply's 10 rows and its own empty top row; under it 2 + 12.
     expect(keyed(await last.drawn(), 'float-1')).toBeDefined()
@@ -568,13 +591,13 @@ test('a prompt waiting in the queue opens no card, and the rows it was drawn in 
   await w.clock.advance(1000)
   // Claude Code 2.1.325 refuses the read: what waits in the queue is not known there.
   if (!isRead) return
-  await point(waiting, 'sent:1')
+  await hover(w, waiting, 'sent:1')
   expect(await waiting.find({ key: 'float-1' })).toBeUndefined()
 
   await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'tmp-2')
   const message = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'q-1')
   await w.clock.advance(1000)
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   expect(keyed(await message.drawn(), 'float-1')).toBeDefined()
   // The reply's 15 rows and the prompt's own empty top row.
   expect(w.logs.flatMap(line => /^card .* (room \d+ rows)/.exec(line.text)?.[1] ?? [])).toEqual(['room 16 rows'])
@@ -595,7 +618,7 @@ test('a new session\'s file, written only after its first prompt is drawn, still
   const waiting = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 }, 'tmp-1')
   await w.clock.advance(1000)
   if (!isRead) return
-  await point(waiting, 'sent:1')
+  await hover(w, waiting, 'sent:1')
   expect(await waiting.find({ key: 'float-1' })).toBeUndefined()
 })
 
@@ -620,7 +643,7 @@ test('a sent prompt\'s [Image #N] on its first line takes the pointer and the cl
   expect(keyed(await message.drawn(), 'token-2')).toMatchObject({ props: { top: 1, left: 25 } })
   expect(await message.findAll({ key: 'token:1' })).toHaveLength(1)
 
-  await point(message, 'token:2')
+  await hover(w, message, 'token:2')
   expect(keyed(await message.drawn(), 'float-2')).toBeDefined()
 
   await message.resize({ columns: 10, rows: 1, in: 'token:1' })
@@ -655,7 +678,7 @@ test('an [Image #N] on a later line of a sent prompt takes the pointer, past the
   await w.clock.settle()
   expect(keyed(await message.drawn(), 'token-1')).toMatchObject({ props: { position: 'absolute', top: 3, left: 2 + 'что за цвета тут '.length } })
 
-  await point(message, 'token:1')
+  await hover(w, message, 'token:1')
   expect(keyed(await message.drawn(), 'float-1')).toBeDefined()
 })
 
@@ -673,11 +696,12 @@ test('a prompt the engine drew first under a stand-in id counts once: the card a
   await running($, w.clock)
   await reply($, 'a-0', { first: 0, last: 9, of: 10 })
   // The engine draws a sent prompt as `placeholder` until it is stored, then under its own id.
-  await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 }, 'placeholder')
+  const standIn = await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 }, 'placeholder')
+  await standIn.unmount()
   const message = await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   // Ten rows of the reply and one spare, none of the logo: the placeholder's three are not there.
   expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 11 - 3 } })
 })
@@ -686,13 +710,14 @@ test('a tool group the engine drew under its tool\'s id until the turn ended cou
   const w = world(on, { files: { '1.png': 2048 }, pixels: TALL })
   await running($, w.clock)
   const group = (requestId: string) => $.ui.mount({ plugin: 'image-preview', surface: 'terminal', component: 'ToolGroup', requestId, props: { calls: [], isActive: false, isExpanded: false, onScreen: { first: 0, last: 3, of: 4 } }, viewport: SCREEN })
-  await group('collapsed-toolu_01Ab')
+  const standIn = await group('collapsed-toolu_01Ab')
+  await standIn.unmount()
   await group('collapsed-5f0c2b1e')
   await $.ui.mount({ plugin: 'image-preview', surface: 'terminal', component: 'TurnDuration', requestId: 't-1', props: { word: 'Baked', durationMs: 1000, onScreen: { first: 0, last: 1, of: 2 } }, viewport: SCREEN })
   const message = await sent($, 'look at [Image #1]', { first: 0, last: 2, of: 3 })
   await w.clock.settle()
 
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   // Four rows of the group, two of the turn's length and one spare, none of the logo.
   expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 7 - 3 } })
 })
@@ -822,7 +847,7 @@ test('a prompt a resumed session draws before its start has told the system wait
   await startSession($)
   await w.clock.advance(1000)
   await w.clock.settle()
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   await w.clock.advance(100)
   expect(w.windows.map(opened => opened.env.IMAGE_PREVIEW_FILE)).toEqual([`${WIN_FOLDER}\\images\\1.png`])
   // Asked the Linux way, Windows has no answer.
@@ -976,7 +1001,7 @@ test('under WSL a sent prompt\'s chip opens the window too, and a click ends it'
   await running($, w.clock)
   const message = await sent($, 'look [Image #1]', { first: 0, last: 3, of: 4 })
   await w.clock.settle()
-  await point(message, 'sent:1')
+  await hover(w, message, 'sent:1')
   await w.clock.advance(100)
   expect(w.windows).toHaveLength(1)
   expect(keyed(await message.drawn(), 'float-1')).toBeUndefined()

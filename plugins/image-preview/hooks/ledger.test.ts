@@ -46,6 +46,20 @@ test('rows beyond what the screen holds are taken off a card\'s room: the engine
   expect(noted.placeOf(1, 'm-1/sent:1', 'm-1')).toMatchObject({ host: 'm-1', rows: 27, edge: 'first' })
 })
 
+test('scrolled back, a card under the prompt leaves the screen\'s last row to the engine\'s "Jump to bottom"', () => {
+  const noted = ledger()
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 19, of: 30 }))
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 19, edge: 'last', lift: 1 })
+
+  // The lowest row shows whole, and the next one is off the screen.
+  const whole = ledger()
+  whole.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  whole.note(row('r-1', 'AssistantMessage', { first: 0, last: 19, of: 20 }))
+  whole.note(row('m-2', 'UserMessage', null))
+  expect(whole.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 19, edge: 'last', lift: 1 })
+})
+
 test('a tool group the engine drew first under its tool\'s id counts once while its turn goes on', () => {
   const noted = ledger()
   noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
@@ -86,8 +100,9 @@ test('rows drawn a block at a time, the newest block first, stand in the transcr
   noted.note(row('turn-1', 'TurnDuration', { first: 0, last: 1, of: 2 }))
   noted.learn([message(1, 'assistant'), message(2, 'user'), message(3, 'assistant'), message(4, 'assistant'), message(5, 'assistant'), message(6, 'user'), message(7, 'assistant'), message(8, 'assistant', ['toolu_01Queue']), message(9, 'assistant')])
   // Above the image prompt only the duration row before it and its own empty top row; under it its
-  // turn, the next prompt and the start of the reply: 3 + 2 + 4 + 2 + 2 + 2.
-  expect(noted.placeOf(1, `${id(2)}/sent:1`, id(2))).toEqual({ id: 1, target: `${id(2)}/sent:1`, host: id(7), rows: 15, edge: 'last' })
+  // turn, the next prompt and the start of the reply: 3 + 2 + 4 + 2 + 2 + 2, less the row of
+  // "Jump to bottom".
+  expect(noted.placeOf(1, `${id(2)}/sent:1`, id(2))).toEqual({ id: 1, target: `${id(2)}/sent:1`, host: id(7), rows: 14, edge: 'last', lift: 1 })
   expect([...noted.order()].sort((a, b) => a[1] - b[1]).map(([requestId]) => requestId))
     .toEqual([id(1), 'turn-0', id(2), id(3), `collapsed-${id(4)}`, id(5), 'turn-1', id(6), id(7), 'toolu_01Queue', 'queued-1', id(9), 'turn-2'])
 })
