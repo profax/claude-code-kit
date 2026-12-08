@@ -552,6 +552,18 @@ test('as the rows above scroll away, a card that no longer fits over its path is
   expect(await cardRows(ui)).toEqual({ top: -3, bottom: 0, lines: 2 })
 })
 
+test('rows that left the screen unannounced, on a jump to the top or in the ctrl+o view, take no room from a card', async ($, on) => {
+  const w = world(on)
+  await startSession($)
+  // The engine tells of a row that scrolls over the screen's edge, not of one it stops drawing.
+  const gone = await Promise.all(['b-0', 'b-1', 'b-2'].map(id => shownAt($, id, 'Nada que ver aquí', { first: 0, last: 19, of: 20 })))
+  for (const row of gone) await row.unmount()
+  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 37, of: 38 })
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  await w.clock.advance(1000)
+  expect(await cardRows(ui)).toEqual({ top: -8, bottom: 0, lines: 7 })
+})
+
 test('after a /clear the rows that filled the screen are gone, and the card opens under the path', async ($, on) => {
   world(on)
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))

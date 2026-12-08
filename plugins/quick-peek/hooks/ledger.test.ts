@@ -58,6 +58,16 @@ test('a tool group the engine drew first under its tool\'s id counts once while 
   expect(noted.after('r-1')).toEqual([{ id: 'collapsed-5f0c2b1e', rows: 3, foot: 3 }])
 })
 
+test('a tool call and its result, drawn under one id, are two rows', () => {
+  const noted = ledger()
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
+  noted.note(row('toolu_01Ab', 'ToolUse', { first: 0, last: 2, of: 3 }))
+  noted.note(row('toolu_01Ab', 'ToolResult', { first: 0, last: 9, of: 10 }))
+  expect(noted.after('r-1')).toEqual([{ id: 'toolu_01Ab', rows: 3, foot: 3 }, { id: 'result-toolu_01Ab', rows: 10, foot: 13 }])
+  // Drawn again where it was, the call has not moved.
+  expect(noted.note(row('toolu_01Ab', 'ToolUse', { first: 0, last: 2, of: 3 }))).toBe(false)
+})
+
 test('a prompt counts once, however often the engine drew it while it waited in the queue', () => {
   const noted = ledger()
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
