@@ -254,6 +254,32 @@ async function catchUp ($: Engine) {
   await reading
 }
 
+// The engine draws its rows again within a tenth of a second of being asked, all in one go: once a
+// tick brings no more of them, they have all come.
+const RECOUNT_TICK_MS = 20
+const RECOUNT_TICKS = 15
+
+/**
+ * Learns which rows are on screen now, before a card opened by `prompt` is placed among them. When the
+ * engine does not draw them in time, what was known before stands.
+ */
+async function recount ($: Engine, prompt: string) {
+  ledger.startRecount()
+  let isWhole = false
+  try {
+    $.ui.invalidate('ui.render')
+    for (let tick = 0, drawn = 0; tick < RECOUNT_TICKS && !isWhole; tick++) {
+      await $.clock.sleep(RECOUNT_TICK_MS)
+      const now = ledger.recounted(prompt)
+      isWhole = now > 0 && now === drawn
+      drawn = now
+    }
+  } finally {
+    ledger.endRecount(isWhole)
+  }
+  if (!isWhole) logOnce($, 'the transcript was not drawn again in time: the card is placed by the rows known before')
+}
+
 let detecting: Promise<void> | undefined
 
 /**
@@ -498,7 +524,7 @@ function card ({ Box, Image, Raster, Text }: Ui, all: Record<string, Picture>, i
 }
 
 const sameShown = (a: Shown | null, b: Shown | null) =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.target === b.target && a.host === b.host && a.rows === b.rows && a.edge === b.edge)
+  a === b || (a !== null && b !== null && a.id === b.id && a.target === b.target && a.host === b.host && a.rows === b.rows && a.edge === b.edge && a.lift === b.lift)
 
 let changing = Promise.resolve()
 
@@ -582,7 +608,7 @@ async function float ($: Engine, e: Row, drawn: RenderElement, overlays: RenderE
   if (isHost) {
     await reread($, now.id)
     const bounds = { columns: Math.max(8, Math.min(MAX_COLUMNS, (e.viewport?.columns ?? 80) - 4)), rows: Math.min(MAX_ROWS, now.rows) }
-    const bottom = now.edge === 'last' ? onScreen.of - 1 - onScreen.last : onScreen.of - 1
+    const bottom = now.edge === 'last' ? onScreen.of - 1 - onScreen.last + (now.lift ?? 0) : onScreen.of - 1
     const picture = (await read($, pictures))[now.id]
     const size = picture && !('error' in picture) ? pictureIn(picture, bounds) : undefined
     logPlace($, `card ${now.id} on ${e.requestId.slice(0, 13)} ${e.component} ${onScreen.first}-${onScreen.last}/${onScreen.of} at its ${now.edge} row, bottom ${bottom}: room ${now.rows} rows, card ${size ? `${size.rows + CARD_ROWS} rows (picture ${size.columns}x${size.rows})` : '1 row'}; ${ledger.describe()}`)
@@ -702,7 +728,10 @@ export const register: Register = (on) => {
     await change($, async now => {
       if (!isOver) return now?.target === target ? null : now
       if (now?.target === target) return now
-      if (chip[1] !== 'chip') await catchUp($)
+      if (chip[1] !== 'chip' && !windowed) {
+        await recount($, site)
+        await catchUp($)
+      }
       return placeFor(Number(chip[2]), target)
     })
     return result

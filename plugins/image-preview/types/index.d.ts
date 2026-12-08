@@ -7,9 +7,10 @@ export type Picture =
  * The card on show: its image; the pointer target that showed it (`<site>/<chip key>`); the
  * transcript row it floats on, by `requestId` (null: the band holds it, or a window); how many rows
  * it may take; and whether it stands on that row's last row on screen, ends just above its first,
- * or is a Windows window of its own, outside the terminal.
+ * or is a Windows window of its own, outside the terminal; `lift`, how many rows above that last row
+ * it stands.
  */
-export type Shown = { id: number; target: string; host: string | null; rows: number; edge: 'last' | 'first' | 'window' }
+export type Shown = { id: number; target: string; host: string | null; rows: number; edge: 'last' | 'first' | 'window'; lift?: number }
 
 declare module 'claude-code' {
   interface PluginState {

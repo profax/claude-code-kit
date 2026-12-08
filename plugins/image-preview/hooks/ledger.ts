@@ -61,6 +61,8 @@ export class Ledger {
   /** The messages stored before each queued prompt, by `messageOf`, newest first. */
   #queued = new Map<string, readonly string[]>()
   #order: Map<string, number> | undefined
+  /** The rows drawn since `startRecount`, while one runs. */
+  #redrawn: Set<string> | undefined
 
   /** Forgets every row: another session's transcript is drawn. */
   clear () {
@@ -80,6 +82,7 @@ export class Ledger {
       this.screenRows = e.viewport.rows
       this.moves++
     }
+    this.#redrawn?.add(e.requestId)
     const onScreen = e.props.onScreen
     const row = this.rows.get(e.requestId)
     if (!row) {
@@ -98,6 +101,32 @@ export class Ledger {
       this.moves++
     }
     return row.text !== undefined && isHidden !== (onScreen === null)
+  }
+
+  /**
+   * Starts a recount: the engine, asked to draw its rows again, draws each it still holds, on screen
+   * or near it, and says where it is. It says nothing of a row it dropped (a jump to the top, the
+   * ctrl+o view), and that row's last place would count as on screen for good.
+   */
+  startRecount () {
+    this.#redrawn = new Set()
+  }
+
+  /** How many rows were drawn since the recount started; 0 until row `requestId` is among them. */
+  recounted (requestId: string) {
+    return this.#redrawn?.has(requestId) ? this.#redrawn.size : 0
+  }
+
+  /** Ends the recount: with `isWhole`, a row not drawn since it started is no longer on screen. */
+  endRecount (isWhole: boolean) {
+    const redrawn = this.#redrawn
+    this.#redrawn = undefined
+    if (!isWhole || !redrawn) return
+    for (const [id, row] of this.rows) {
+      if (!row.onScreen || redrawn.has(id)) continue
+      row.onScreen = undefined
+      this.moves++
+    }
   }
 
   /**
@@ -224,14 +253,6 @@ export class Ledger {
     return row?.text !== undefined && row.onScreen === null ? above : undefined
   }
 
-  /**
-   * Where the card of image `id`, opened by `target`, goes over the transcript. From a band chip
-   * (no `prompt`): in the band, above the prompt box, where it covers no text. From a sent prompt it
-   * floats, never over the label that opened it and only over rows drawn before the one it stands on
-   * (one drawn later paints over it): over the rows above the prompt or under its list, whichever
-   * has more room, and under the list when the prompt itself is off screen; nowhere when it fits
-   * neither. Only known rows count, so the count is never too high.
-   */
   /** The rows on screen top down, by `order`, and which of their rows show. */
   #showing () {
     const order = this.order()
@@ -250,6 +271,16 @@ export class Ledger {
     return `screen ${this.screenRows} rows, on it: ${rows.join(', ')}`
   }
 
+  /**
+   * Where the card of image `id`, opened by `target`, goes over the transcript. From a band chip
+   * (no `prompt`): in the band, above the prompt box, where it covers no text. From a sent prompt it
+   * floats, never over the label that opened it and only over rows drawn before the one it stands on
+   * (one drawn later paints over it): over the rows above the prompt or under its list, whichever
+   * has more room, and under the list when the prompt itself is off screen; nowhere when it fits
+   * neither. Only known rows count, so the count is never too high. While the transcript is scrolled
+   * back the engine writes "Jump to bottom" over the screen's last row, and a card under the list
+   * stands a row higher.
+   */
   placeOf (id: number, target: string, prompt?: string): Shown | null {
     if (prompt === undefined) return { id, target, host: null, rows: 0, edge: 'last' }
     const order = this.order()
@@ -257,6 +288,10 @@ export class Ledger {
     const room = this.screenRows - BOTTOM_ROWS
     const lowest = showing.at(-1)
     const count = (list: typeof showing) => list.reduce((sum, [, row]) => sum + row.onScreen.last - row.onScreen.first + 1, 0)
+    const isScrolledBack = lowest !== undefined && (lowest[1].onScreen.last < lowest[1].onScreen.of - 1 ||
+      [...this.rows].some(([requestId, row]) => row.onScreen === null && order.get(requestId)! > lowest[1].order && !this.isReplaced(requestId, row)))
+    const lift = isScrolledBack ? 1 : 0
+    const onLowest = (rows: number): Shown => ({ id, target, host: lowest![0], rows, edge: 'last', ...(lift > 0 && { lift }) })
 
     const at = showing.findIndex(([requestId]) => requestId === prompt)
     if (at === -1) {
@@ -264,8 +299,8 @@ export class Ledger {
       // card goes under the list, over the rows that follow the prompt.
       const from = order.get(prompt)
       if (from === undefined || this.rows.get(prompt)?.onScreen !== null) return null
-      const under = Math.min(room, count(showing.filter(([, row]) => row.order > from)))
-      return under < MIN_CARD_ROWS ? null : { id, target, host: lowest![0], rows: under, edge: 'last' }
+      const under = Math.min(room, count(showing.filter(([, row]) => row.order > from))) - lift
+      return under < MIN_CARD_ROWS ? null : onLowest(under)
     }
     const message = showing[at]![1].onScreen
     // More rows than the screen holds: some are gone and the engine has not said so, on either side.
@@ -273,10 +308,10 @@ export class Ledger {
     const gone = Math.max(0, count(showing) - room)
     // Never over the logo: Claude Code does not draw it again, and what a card leaves there stays.
     const above = message.first > 0 ? 0 : Math.min(room, count(showing.slice(0, at)) + 1 - gone)
-    const under = Math.min(room, count(showing.slice(at + 1)) - gone)
+    const under = Math.min(room, count(showing.slice(at + 1)) - gone) - lift
     if (Math.max(above, under) < MIN_CARD_ROWS) return null
     return above >= under
       ? { id, target, host: prompt, rows: above, edge: 'first' }
-      : { id, target, host: lowest![0], rows: under, edge: 'last' }
+      : onLowest(under)
   }
 }
