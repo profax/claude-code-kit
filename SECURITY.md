@@ -7,7 +7,10 @@ Only the latest release gets fixes.
 ## What counts as a vulnerability
 
 quotaline reads the Claude Code login token to ask the subscription server
-for your limits. The plugins run programs on your machine, with paths taken
+for your limits. Taken from a release, it also asks `github.com` for the
+latest one once a day, sends nothing of yours with that, and replaces itself
+only with a newer release that came over HTTPS and matches its checksum. The
+plugins run programs on your machine, with paths taken
 from the conversation: to read an image, to open it in the system viewer, to
 show a file in the file manager, and on Alt-click to open a file with its
 default program, which runs the file if it is a program.
@@ -16,6 +19,8 @@ These count as vulnerabilities:
 - the token, or anything derived from it, written to a file or a log, or sent
   anywhere other than `api.anthropic.com` and the test server on this machine
   that `QUOTALINE_API` names (`http://127.0.0.1:<port>`, nothing else);
+- a way to make quotaline's update install anything but a newer release of
+  this repository;
 - `quotaline --setup` changing anything in the settings file other than
   `statusLine`, or losing the file's contents;
 - text in a prompt, a reply or a file name that makes a plugin run a program

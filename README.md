@@ -269,6 +269,9 @@ limits of any subscription login on the machine.
   changes one key, `statusLine`, in the Claude Code settings, and only after
   you agree. Then it runs `claude plugin list --json`, and `claude plugin
   uninstall` for a plugin that shows the same numbers only after you agree.
+  Taken from a release, it also asks `github.com` for the latest one once a
+  day and sends nothing of yours with that; `quotaline/update` in the cache
+  folder keeps the time of the last check and why it failed.
 - `image-preview` reads the images Claude Code stored for the session and
   writes resized copies next to them, in the session's temp folder. It runs
   ImageMagick, `sips` or PowerShell to read an image, and the system viewer
@@ -296,18 +299,35 @@ viewer or the file manager does nothing.
 
 ## Updates
 
+quotaline updates itself. Once a day, in the background, it asks GitHub for
+the latest release, checks the archive against its checksum and puts the new
+program in place of the old one. It uses the system's `curl` and `tar`.
+`quotaline --update` does the same at once and says how it went. Set
+`QUOTALINE_NO_UPDATE=1` to turn the daily check off. A version before 0.1.14
+can't update itself, so repeat steps 1 and 2 of
+[Install quotaline](#install-quotaline) once, and on macOS its `xattr`
+command; one built from source is updated by building it again.
+
 Claude Code doesn't update plugins from a third-party marketplace on its own.
-Turn that on in `/plugin`, on the Marketplaces tab, or run these in a
-terminal, outside Claude Code, and then restart Claude Code:
+Turn that on in `/plugin`, on the Marketplaces tab, or in
+`~/.claude/settings.json`:
+
+```json
+"extraKnownMarketplaces": {
+  "claude-code-kit": {
+    "source": { "source": "github", "repo": "profax/claude-code-kit" },
+    "autoUpdate": true
+  }
+}
+```
+
+To update them by hand, run these in a terminal, outside Claude Code, and
+then restart Claude Code:
 
 ```
 claude plugin update image-preview@claude-code-kit
 claude plugin update quick-peek@claude-code-kit
 ```
-
-For quotaline, repeat steps 1 and 2 of [Install quotaline](#install-quotaline)
-with the new release. The settings already point at the file, so step 3 isn't
-needed; on macOS, run its `xattr` command again.
 
 ## Known limitations
 

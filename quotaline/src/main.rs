@@ -21,6 +21,7 @@ mod plugins;
 mod render;
 mod setup;
 mod spend;
+mod update;
 
 use std::fs;
 use std::io::IsTerminal as _;
@@ -69,6 +70,8 @@ enum Mode {
     Setup {
         yes: bool,
     },
+    /// Update to the latest release now.
+    Update,
 }
 
 const HELP: &str = "\
@@ -81,11 +84,13 @@ Usage:
   quotaline --setup         Add quotaline to Claude Code's settings, and offer
                             to remove plugins that show the same numbers
   quotaline --setup --yes   The same, without asking first
+  quotaline --update        Update to the latest release now; a program taken
+                            from a release also does so once a day
   quotaline --version, -V   Print the version
   quotaline --help, -h      Print this help
 
 Settings: ~/.claude/settings.json, or settings.json in $CLAUDE_CONFIG_DIR
-when that's set.";
+when that's set. QUOTALINE_NO_UPDATE=1 turns the daily update off.";
 
 /// The mode the arguments ask for, or what is wrong with them. `terminal`
 /// tells whether stdin is a terminal: Claude Code always pipes the session's
@@ -96,14 +101,23 @@ fn mode(args: &[&str], terminal: bool) -> Result<Mode, String> {
         [] => Ok(Mode::Line),
         ["--version" | "-V"] => Ok(Mode::Version),
         ["--help" | "-h"] => Ok(Mode::Help),
+        ["--update"] => Ok(Mode::Update),
         ["--setup"] => Ok(Mode::Setup { yes: false }),
         ["--setup", "--yes"] | ["--yes", "--setup"] => Ok(Mode::Setup { yes: true }),
         ["--yes"] => Err("--yes works only with --setup".into()),
         _ => Err(
-            match args
-                .iter()
-                .find(|arg| !["--version", "-V", "--help", "-h", "--setup", "--yes"].contains(arg))
-            {
+            match args.iter().find(|arg| {
+                ![
+                    "--version",
+                    "-V",
+                    "--help",
+                    "-h",
+                    "--setup",
+                    "--yes",
+                    "--update",
+                ]
+                .contains(arg)
+            }) {
                 Some(arg) => format!("unknown argument: {arg}"),
                 None => format!("these arguments don't go together: {}", args.join(" ")),
             },
@@ -118,7 +132,16 @@ fn main() -> ExitCode {
         .collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match mode(&args, std::io::stdin().is_terminal()) {
-        Ok(Mode::Line) => line(),
+        Ok(Mode::Line) => {
+            line();
+            update::start(store_dir());
+        }
+        Ok(Mode::Update) => {
+            if let Err(problem) = update_now() {
+                eprintln!("quotaline: {problem}");
+                return ExitCode::FAILURE;
+            }
+        }
         Ok(Mode::Version) => println!("quotaline {}", env!("CARGO_PKG_VERSION")),
         Ok(Mode::Help) => println!("quotaline {}\n\n{HELP}", env!("CARGO_PKG_VERSION")),
         Ok(Mode::Setup { yes }) => return setup::run(yes),
@@ -128,6 +151,21 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Updates now and says how it went.
+fn update_now() -> Result<(), String> {
+    let updater = update::Updater::own(store_dir())?;
+    match updater.run()? {
+        update::Outcome::Latest => {
+            println!("quotaline {} is the latest release.", updater.version);
+        }
+        update::Outcome::Updated(version) => {
+            println!("Updated quotaline {} to {version}.", updater.version);
+        }
+        update::Outcome::Busy => println!("Another update is running."),
+    }
+    Ok(())
 }
 
 /// Opens the lock file at `path`, made if missing. Neither truncated nor,
@@ -276,6 +314,7 @@ mod tests {
         assert_eq!(mode(&[], false), Ok(Mode::Line));
         assert_eq!(mode(&["-V"], false), Ok(Mode::Version));
         assert_eq!(mode(&["--help"], false), Ok(Mode::Help));
+        assert_eq!(mode(&["--update"], false), Ok(Mode::Update));
         assert_eq!(mode(&["--setup"], false), Ok(Mode::Setup { yes: false }));
         assert_eq!(
             mode(&["--yes", "--setup"], false),

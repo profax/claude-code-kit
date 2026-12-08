@@ -3,8 +3,11 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
-## 0.1.14 (unreleased)
+## 0.1.14 (2026-12-08)
 
+- **quotaline** updates itself: once a day in the background, and at once
+  with `quotaline --update`. `QUOTALINE_NO_UPDATE=1` turns the daily check
+  off. Earlier versions can't, so install this one by hand.
 - **quotaline**: the Windows build starts on a Windows without the Visual
   C++ runtime. Before, it stopped there and said that VCRUNTIME140.dll was
   not found.

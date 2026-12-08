@@ -78,6 +78,8 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
+      # Tells the program which archive to update itself from
+      QUOTALINE_RELEASE_TARGET: ${{ matrix.target }}
     steps:
       # nosemgrep: github-actions-mutable-action-tag
       - uses: actions/checkout@v7
@@ -97,6 +99,9 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then program="$program.exe"; fi
           got=$("$program" --version)
           test "$got" = "quotaline ${GITHUB_REF_NAME#v}" || { echo "the build says '$got', the tag is $GITHUB_REF_NAME"; exit 1; }
+          # This release is still a draft, so the latest one is older. A build
+          # that doesn't know its archive or can't ask would never update
+          "$program" --update | grep "is the latest release"
       # The C runtime is linked in: a clean Windows has no VCRUNTIME140.dll,
       # and the runner has one, so the step above passes without it
       - if: runner.os == 'Windows'
