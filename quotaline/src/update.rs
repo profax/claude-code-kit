@@ -8,6 +8,7 @@
 //! the login token. Nothing is sent but the requests for the release.
 
 use std::fmt::Write as _;
+use std::fs::TryLockError;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -104,10 +105,19 @@ impl Updater {
             .write(true)
             .open(&path)
             .map_err(|e| format!("can't open {}: {e}", path.display()))?;
-        if lock.try_lock().is_err() {
-            return Ok(Outcome::Busy);
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(Outcome::Busy),
+            Err(TryLockError::Error(e)) => {
+                let why = format!("can't lock {}: {e}", path.display());
+                self.note(&why)?;
+                return Err(why);
+            }
         }
         let done = self.update();
+        // Closing the file is not enough: a process being started at this
+        // moment holds a copy of it, and the lock with it.
+        let _ = lock.unlock();
         self.note(done.as_ref().err().map_or("", String::as_str))?;
         done
     }
