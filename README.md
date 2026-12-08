@@ -337,6 +337,9 @@ claude plugin update quick-peek@claude-code-kit
   local terminal there.
 - quick-peek links the paths in a reply's paragraphs and lists. A path in a
   table, a heading, a quote or a code block stays plain text.
+- While the transcript is scrolled back, Claude Code keeps its last row for
+  the Jump to bottom button. An `[Image #N]` label on that row opens no card;
+  scroll by a line and it does.
 - The weekly limit of a single model, and the numbers before a session's
   first reply, come from a server endpoint that Claude Code uses but doesn't
   document. If it changes, the line falls back to what Claude Code reports.
