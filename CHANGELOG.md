@@ -3,6 +3,14 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.14 (unreleased)
+
+- **quotaline**: the Windows build starts on a Windows without the Visual
+  C++ runtime. Before, it stopped there and said that VCRUNTIME140.dll was
+  not found.
+- **quotaline**: serde_json is updated past a bug that let deeply nested
+  JSON crash the program.
+
 ## 0.1.13 (2026-12-07)
 
 - **quick-peek**: the card of a picture or a PDF is as wide as the picture,
