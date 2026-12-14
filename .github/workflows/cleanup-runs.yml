@@ -4,6 +4,9 @@ name: Delete old workflow runs
 # three days: long enough to find the cause, after that they only hide the
 # runs that matter. The rest live for two weeks, and the last five runs of
 # every workflow always stay.
+#
+# Plain `gh api` instead of a third-party action: the step can delete runs,
+# so every line it runs is readable here.
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -19,22 +22,43 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
-      contents: read
     steps:
-      - name: Failed, canceled and skipped runs older than three days
-        uses: Mattraks/delete-workflow-runs@0cf693bc9909e5e867ee8f27b813224ba862939c # v2
-        with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          retain_days: 3
-          keep_minimum_runs: 0
-          delete_run_by_conclusion_pattern: failure,cancelled,skipped,timed_out,startup_failure
-          dry_run: ${{ inputs.dry_run || false }}
-      - name: Every run older than two weeks, except the last five
-        uses: Mattraks/delete-workflow-runs@0cf693bc9909e5e867ee8f27b813224ba862939c # v2
-        with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          retain_days: 14
-          keep_minimum_runs: 5
-          dry_run: ${{ inputs.dry_run || false }}
+      - name: Delete old runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          FAILED_DAYS: 3
+          OTHER_DAYS: 14
+          KEEP: 5
+        run: |
+          set -euo pipefail
+          runs="$RUNNER_TEMP/runs.tsv"
+          old="$RUNNER_TEMP/old.txt"
+          # Newest first: workflow, run, and whether the run is past its age
+          gh api --paginate "repos/$REPO/actions/runs?per_page=100" --jq "
+            .workflow_runs[]
+            | (if .conclusion | IN(\"failure\", \"cancelled\", \"skipped\", \"timed_out\", \"startup_failure\")
+               then $FAILED_DAYS else $OTHER_DAYS end) as \$days
+            | [.workflow_id, .id,
+               if .status == \"completed\" and (.created_at | fromdateiso8601) < now - \$days * 86400
+               then \"old\" else \"new\" end]
+            | @tsv" > "$runs"
+          # The newest runs of every workflow stay; a run seen twice when
+          # pages shift is counted once
+          awk -F '\t' -v keep="$KEEP" \
+            '!seen[$2]++ { if (++n[$1] > keep && $3 == "old") print $2 }' "$runs" > "$old"
+          echo "Runs: $(wc -l < "$runs"), to delete: $(wc -l < "$old")"
+          failed=0
+          while read -r id; do
+            if [ "$DRY_RUN" = true ]; then
+              echo "Would delete run $id"
+            elif ! gh api -X DELETE "repos/$REPO/actions/runs/$id" --silent; then
+              failed=$((failed + 1))
+            fi
+          done < "$old"
+          if [ "$failed" -gt 0 ]; then
+            echo "::error::$failed runs were not deleted"
+            exit 1
+          fi
