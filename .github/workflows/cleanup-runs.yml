@@ -50,11 +50,24 @@ jobs:
           awk -F '\t' -v keep="$KEEP" \
             '!seen[$2]++ { if (++n[$1] > keep && $3 == "old") print $2 }' "$runs" > "$old"
           echo "Runs: $(wc -l < "$runs"), to delete: $(wc -l < "$old")"
+          # A dropped connection is retried twice. A 404 on a retry means the
+          # dropped attempt already deleted the run
+          delete_run() {
+            local err pause retry=
+            for pause in 10 30 -; do
+              err=$(gh api -X DELETE "repos/$REPO/actions/runs/$1" --silent 2>&1) && return 0
+              [ -n "$retry" ] && [[ $err == *"HTTP 404"* ]] && return 0
+              echo "$err" >&2
+              [ "$pause" = - ] && return 1
+              retry=1
+              sleep "$pause"
+            done
+          }
           failed=0
           while read -r id; do
             if [ "$DRY_RUN" = true ]; then
               echo "Would delete run $id"
-            elif ! gh api -X DELETE "repos/$REPO/actions/runs/$id" --silent; then
+            elif ! delete_run "$id"; then
               failed=$((failed + 1))
             fi
           done < "$old"
