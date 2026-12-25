@@ -8,7 +8,7 @@ import { blocks, inline, items, markerOf } from './markdown'
 import type { Item, Run } from './markdown'
 import { lineOf, pathOfFileUrl, pathOfSpan, pathsIn, resolve } from './paths'
 import type { Found } from './paths'
-import { drawsPictures, isPage, isPicture, pictureAt } from './picture'
+import { isPage, isPicture, isWindowed, pictureAt, showingOf } from './picture'
 import type { Picture } from './picture'
 import { printable } from './printable'
 
@@ -16,9 +16,9 @@ type Engine = EngineInterface
 
 /**
  * A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines
- * or picture; `isAddress`, written as a `file:` address.
+ * or picture, or the file `window` a window by the pointer shows; `isAddress`, written as a `file:` address.
  */
-export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; isAddress?: boolean }
+export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; window?: string; isAddress?: boolean }
 export type DrawnItem = { marker: string; runs: Run[]; children: DrawnItem[]; gap: number }
 /**
  * A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. A
@@ -184,15 +184,21 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
   let isWaiting = false
   // A page named with a line is wanted for that line.
   const isShown = (target: Target) => isPicture(target.path) || (isPage(target.path) && target.line === undefined)
-  if (targets.some(isShown) && (await drawsPictures($))) {
+  const showing = targets.some(isShown) ? await showingOf($) : 'none'
+  if (showing !== 'none') {
     const ready = () => {
       plans.delete(key)
       $.ui.invalidate('ui.render')
     }
     for (const target of targets) {
+      if (showing === 'window' && !isPage(target.path)) {
+        if (isWindowed(target.path) && target.stat.kind === 'file') target.window = target.path
+        continue
+      }
       const picture = isShown(target) ? pictureAt($, target.path, target.stat, ready) : null
       if (picture) {
-        target.picture = picture
+        if (showing === 'window') target.window = picture.file
+        else target.picture = picture
         delete target.code
       }
       if (picture === undefined) isWaiting = true

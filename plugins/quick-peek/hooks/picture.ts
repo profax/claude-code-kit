@@ -2,10 +2,12 @@
 // kitty): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
 // sips on macOS or by ImageMagick. A PDF shows its first page, written by sips on macOS or by
 // pdftoppm. An HTML page is shown as it looks: Quick Look draws it on macOS, and Chrome or Chromium
-// on Linux, neither with the network. Elsewhere, and until it is written, the card shows the name,
+// on Linux, neither with the network. On Windows and under WSL, whose terminal draws no pictures, a
+// window by the pointer shows them, and Edge draws the page. Elsewhere, and until it is written, the card shows the name,
 // size and age, and a page's first lines.
 import type { EngineInterface, FsStat } from 'claude-code'
 
+import { edgeCommand } from './edge'
 import { nameOf } from './paths'
 import { systemOf } from './system'
 
@@ -15,10 +17,16 @@ type Engine = EngineInterface
 export type Picture = { file: string; width: number; height: number }
 
 const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif pdf'.split(' '))
+// What the window reads itself; a page it is given as the PNG Edge wrote.
+const WINDOW_EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff'.split(' '))
 const PAGES = new Set(['html', 'htm', 'xhtml'])
 const BROWSERS = ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser']
 // The side of the square of a page a browser draws, in the page's own pixels.
 const PAGE_SIDE = 1280
+// How long a browser may take: a second on an idle machine, half a minute on a busy one. Under Edge
+// PowerShell also starts and removes Edge's folder.
+const BROWSER_MS = 60_000
+const EDGE_MS = BROWSER_MS + 20_000
 // A page is drawn as soon as a reply names it, so it must not reach the network: every address goes
 // to a proxy that isn't there, this machine's too, and WebRTC, which passes a proxy by, may send
 // nothing around it.
@@ -34,10 +42,13 @@ const LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '512MiB', '-limit
 const KEPT = 100
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
+/** How a picture is shown: on the card, in a window by the pointer, or not at all. */
+export type Showing = 'card' | 'window' | 'none'
+
 // Per path, size and time of change: the picture, null where none could be written, or the
 // writing under way.
 const pictures = new Map<string, Picture | null | Promise<void>>()
-let drawing: Promise<boolean> | undefined
+let drawing: Promise<Showing> | undefined
 let folder: Promise<string> | undefined
 let written = 0
 // The pages, drawn one at a time: a reply may name twenty, and each takes a browser of its own.
@@ -65,19 +76,33 @@ export const isPage = (path: string) => PAGES.has(extensionOf(path))
 
 const isPdf = (path: string) => extensionOf(path) === 'pdf'
 
+/** Whether the window shows the file as it is, by its name. */
+export const isWindowed = (path: string) => WINDOW_EXTENSIONS.has(extensionOf(path))
+
 /**
- * Whether the terminal draws pictures from a file: Ghostty and kitty. Inside tmux their variables
- * are still there, but tmux passes no pictures through.
+ * How pictures are shown here. Ghostty and kitty draw one from a file; inside tmux their variables
+ * are still there, but tmux passes no pictures through. On Windows and under WSL a window shows it,
+ * though not over SSH, where it would open on another machine's desktop.
  */
-export function drawsPictures ($: Engine) {
-  return (drawing ??= Promise.all([$.env.get('TERM_PROGRAM'), $.env.get('TERM'), $.env.get('KITTY_WINDOW_ID'), $.env.get('TMUX')])
-    .then(([program, term, kittyWindow, tmux]) => tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)))
+export function showingOf ($: Engine) {
+  return (drawing ??= (async (): Promise<Showing> => {
+    const [program, term, kittyWindow, tmux, sshConnection, sshTty] = await Promise.all([
+      $.env.get('TERM_PROGRAM'), $.env.get('TERM'), $.env.get('KITTY_WINDOW_ID'), $.env.get('TMUX'), $.env.get('SSH_CONNECTION'), $.env.get('SSH_TTY')
+    ])
+    if (tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)) return 'card'
+    const system = await systemOf($)
+    return (system === 'windows' || system === 'wsl') && sshConnection === undefined && sshTty === undefined ? 'window' : 'none'
+  })())
 }
 
-/** `<CLAUDE_CODE_TMPDIR or /tmp>/claude-<uid>/quick-peek`, made once. */
+/**
+ * `<CLAUDE_CODE_TMPDIR or /tmp>/claude-<uid>/quick-peek`, made once; on Windows
+ * `<CLAUDE_CODE_TMPDIR or %TEMP%>\\claude\\quick-peek`, which the program that writes there makes.
+ */
 function folderOf ($: Engine) {
   return (folder ??= (async () => {
     const named = await $.env.get('CLAUDE_CODE_TMPDIR')
+    if ((await systemOf($)) === 'windows') return `${(named || (await $.env.get('TEMP')) || '').replace(/[\\/]+$/, '')}\\claude\\quick-peek`
     const uid = (await $.process.run(['id', '-u'])).stdout.trim()
     const path = `${(named || '/tmp').replace(/\/+$/, '')}/claude-${uid}/quick-peek`
     if ((await $.process.run(['mkdir', '-p', path])).exitCode !== 0) throw new Error(`can't create ${path}`)
@@ -99,12 +124,12 @@ async function pngAt ($: Engine, file: string): Promise<Picture | null> {
   return size && size.width > 0 && size.height > 0 ? { file, ...size } : null
 }
 
-/** What a browser is run with to write the page at `path` as `out`, its profile in `profile`. */
-const browserArgs = (path: string, out: string, profile: string) => [
-  '--headless', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
+// What a browser draws a page with, whichever it is.
+const SWITCHES = [
+  '--headless', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
   '--disable-background-networking', '--hide-scrollbars', ...OFFLINE, `--window-size=${PAGE_SIDE},${PAGE_SIDE}`,
   // Two seconds of the page's own time for its scripts, which pass at once.
-  '--virtual-time-budget=2000', `--screenshot=${out}`, `file://${path.split('/').map(encodeURIComponent).join('/')}`
+  '--virtual-time-budget=2000'
 ]
 
 /** Runs `draw` once the pages asked for before it are done. */
@@ -117,8 +142,14 @@ function inTurn (draw: () => Promise<Picture | null>) {
 /** Writes the HTML page at `path` as a PNG of how it looks at its top. Null where nothing draws it. */
 async function writePage ($: Engine, path: string): Promise<Picture | null> {
   const system = await systemOf($)
-  if (system === 'windows') return null
-  const base = `${await folderOf($)}/${++written}`
+  const dir = await folderOf($)
+  const name = String(++written)
+  if (system === 'windows' || system === 'wsl') {
+    const { argv, env } = edgeCommand(path, dir, `${name}.png`, SWITCHES, BROWSER_MS, await $.env.get('WSLENV'))
+    const ran = await $.process.run(argv, { env, timeoutMs: EDGE_MS })
+    return ran.exitCode === 0 ? pngAt($, `${dir}${system === 'windows' ? '\\' : '/'}${name}.png`) : null
+  }
+  const base = `${dir}/${name}`
   if (system === 'macos') {
     // Quick Look names the PNG after the page, so each page has a folder of its own.
     if ((await $.process.run(['mkdir', '-p', base])).exitCode !== 0) return null
@@ -126,10 +157,11 @@ async function writePage ($: Engine, path: string): Promise<Picture | null> {
     return pngAt($, `${base}/${nameOf(path)}.png`)
   }
   const profile = `${base}.profile`
+  const address = `file://${path.split('/').map(encodeURIComponent).join('/')}`
   try {
     for (const browser of BROWSERS) {
-      // One browser's failure, or its thirty seconds running out, leaves the next to try.
-      const ran = await $.process.run([browser, ...browserArgs(path, `${base}.png`, profile)]).catch(() => undefined)
+      // One browser's failure, or its time running out, leaves the next to try.
+      const ran = await $.process.run([browser, ...SWITCHES, `--user-data-dir=${profile}`, `--screenshot=${base}.png`, address], { timeoutMs: BROWSER_MS }).catch(() => undefined)
       const picture = ran?.exitCode === 0 ? await pngAt($, `${base}.png`) : null
       if (picture) return picture
     }

@@ -1,7 +1,7 @@
 # quick-peek
 
 Paths in Claude's replies become links. Hover one for a card with the file's
-size, age and first lines, or in Ghostty and kitty the picture itself, a PDF's first page or an HTML page as it looks; click to show it in the file manager, Alt-click to
+size, age and first lines, or in Ghostty and kitty the picture itself, a PDF's first page or an HTML page as it looks, on Windows and under WSL in a window by the pointer; click to show it in the file manager, Alt-click to
 open it. A `file://` address works the other way round: click opens it. Programs and scripts are shown in their folder instead, and files
 that hold secrets, such as `.env`, show no lines.
 

@@ -5,7 +5,8 @@ import type { On, RenderElement } from 'claude-code'
 
 import { bmp } from './bmp.testing'
 import { forgetConflicts } from './conflicts'
-import { READER, WINDOWS } from './window'
+import { READER } from './reader'
+import { WINDOWS } from './window'
 
 const FOLDER = '/tmp/claude-501/-project-app/s-1'
 // Windows keeps the session's folder under %TEMP%\claude, the project named by a hash.

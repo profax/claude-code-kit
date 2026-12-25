@@ -214,7 +214,10 @@ on macOS Quick Look draws it, without its scripts, and on Linux an installed
 Chrome or Chromium does. Neither lets the page reach the network. Without a
 browser, or when the path names a line, as in `page.html:42`, the card shows
 the page's code. A card with a picture is as wide as the
-picture, so over a narrow one the name is cut short and the age left out. Click to show the file in Finder, Explorer or your Linux file manager.
+picture, so over a narrow one the name is cut short and the age left out. On Windows and under WSL a
+window by the pointer shows the picture instead, as in
+[image-preview](#image-preview), and Edge draws the HTML page; PDFs have no
+page there, and over SSH there is no window. Click to show the file in Finder, Explorer or your Linux file manager.
 Alt-click opens it in its default program. A program or a script, such as an
 `.exe`, a `.command` or a file with no extension, isn't run: Alt-click shows
 it in its folder.
@@ -298,7 +301,9 @@ limits of any subscription login on the machine.
   Ghostty and kitty it runs `sips`, ImageMagick, `pdftoppm`, Quick Look
   (`qlmanage`), Chrome or Chromium to write a picture, the first page of a PDF
   or an HTML page the reply names as a PNG of at most 1600 pixels a side, in the `quick-peek` folder of Claude Code's
-  temp folder. On a
+  temp folder. On Windows and under WSL it runs PowerShell for the window by
+  the pointer, whose helper it shares with `image-preview`, and Edge to write
+  an HTML page as a PNG there. On a
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager
   instead. A `file://` address works the other way round.

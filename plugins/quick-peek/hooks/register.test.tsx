@@ -6,6 +6,7 @@ import type { On, RenderElement } from 'claude-code'
 import { excerptOf, isText } from './code'
 import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
+import { EDGE } from './edge'
 import { lineOf, pathOfSpan, pathsIn, resolve } from './paths'
 
 const VIDEO = '/Users/ana/videos/borrador.mp4'
@@ -17,6 +18,8 @@ const WIN_ROOT = 'C:\\project\\app'
 const WIN_VIDEO = 'C:\\Users\\ana\\videos\\borrador.mp4'
 const WIN_README = 'C:\\project\\app\\README.md'
 const WIN_SOURCE = 'C:\\project\\app\\src\\app.ts'
+const WIN_PHOTO = 'C:\\Users\\ana\\avatar.jpg'
+const WIN_PAGE = 'C:\\project\\app\\index.html'
 const SCRIPT = '/Users/ana/bin/deploy.command'
 const BINARY = '/project/app/target/release/app'
 const WIN_SETUP = 'C:\\Users\\ana\\setup.exe'
@@ -39,10 +42,11 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
   mock.env(on, { ...(isWindows ? { USERPROFILE: WIN_HOME, OS: 'Windows_NT' } : { HOME: '/Users/ana' }), ...(platform === 'wsl' && { WSL_DISTRO_NAME: 'Ubuntu' }), ...env })
   const there: Record<string, 'file' | 'dir'> = isWindows
-    ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file' }
+    ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file', [WIN_PHOTO]: 'file', [WIN_PAGE]: 'file' }
     : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [LONG_PHOTO]: 'file', [PAPER]: 'file', [PAGE]: 'file' }
   const root = isWindows ? WIN_ROOT : '/project/app'
   const runs: string[][] = []
+  const runEnvs: Record<string, string>[] = []
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => (cwdError !== undefined ? { deny: cwdError } : { value: cwd ?? root }))
   on('session.root', () => ({ value: root }))
@@ -53,7 +57,10 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     // The list of plugins only tells the plugin what is installed.
-    if (e.argv.join(' ') !== 'claude plugin list --json') runs.push([...e.argv])
+    if (e.argv.join(' ') !== 'claude plugin list --json') {
+      runs.push([...e.argv])
+      runEnvs.push({ ...e.init?.env })
+    }
     const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : e.argv.join(' ') === 'claude plugin list --json' ? JSON.stringify(plugins) : ''
     return { value: { exitCode: failing.includes(e.argv[0]!) ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -64,15 +71,34 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     const path = asked(e.path)
     const kind = there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
-    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
+    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
   })
   on('fs.read', ($, e) => {
     const path = asked(e.path)
-    if (path === SOURCE || path === WIN_SOURCE || path === PAGE) return { value: CODE }
+    if (path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE) return { value: CODE }
     if (path === ENV) return { value: 'API_TOKEN=sk-live-0123456789\n' }
     // The PNG a reader wrote, by default of a portrait photo: only its header's size matters here.
     if (path.endsWith('.png')) return { value: { base64: pngHeader(...pixels) } }
     return { deny: `ENOENT: ${e.path}` }
+  })
+  // The window by the pointer: says it is shown, then a `.` every tenth of a second until it is ended.
+  const windows: { env: Record<string, string>; isEnded: boolean }[] = []
+  on('process.spawn', async function * ($, e) {
+    const opened = { env: { ...e.env }, isEnded: false }
+    windows.push(opened)
+    try {
+      if (failing.includes('window')) {
+        yield { stream: 'stdout' as const, text: 'error: no display\r\n' }
+        return { value: { code: 1, signal: null } }
+      }
+      yield { stream: 'stdout' as const, text: 'shown\r\n' }
+      for (;;) {
+        await clock.sleep(100)
+        yield { stream: 'stdout' as const, text: '.\r\n' }
+      }
+    } finally {
+      opened.isEnded = true
+    }
   })
   on('ui.render', ($, e) => {
     const { Box } = $.ui.resolve(e)
@@ -83,7 +109,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     logs.push({ text: e.text, to: e.to })
     return { value: undefined }
   })
-  return { clock, runs, logs }
+  return { clock, runs, runEnvs, windows, logs }
 }
 
 /** A PNG's signature and header chunk, which name its size. */
@@ -684,6 +710,94 @@ test('an HTML page shows its lines where no browser draws it, and where the repl
   await w.clock.settle()
   expect(await named.find({ type: 'Code' })).toBeDefined()
   expect(browsers()).toBe(before)
+})
+
+// With a window open and nothing else ticking, the mocked clock takes over a second of real time for
+// each step.
+const SLOW = { timeoutMs: 30_000 }
+const point = (ui: Awaited<ReturnType<typeof reply>>, type: 'enter' | 'leave', target = 'path:0:0') => ui.pointer({ type, x: 2, y: 0, in: target })
+
+test('on Windows a window by the pointer shows a picture while the pointer is on its path, and a click closes it', SLOW, async ($, on) => {
+  const w = world(on, { platform: 'windows', env: { TEMP: 'C:\\Temp' } })
+  await startSession($, WIN_ROOT)
+  const ui = await reply($, `Saved: ${WIN_PHOTO}`)
+  expect(w.windows).toHaveLength(0)
+  await point(ui, 'enter')
+  await w.clock.advance(100)
+  expect(w.windows.map(opened => opened.env.IMAGE_PREVIEW_FILE)).toEqual([WIN_PHOTO])
+  await point(ui, 'leave')
+  await w.clock.advance(200)
+  expect(w.windows[0]!.isEnded).toBe(true)
+  await point(ui, 'enter')
+  await w.clock.advance(100)
+  expect(w.windows).toHaveLength(2)
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await w.clock.advance(200)
+  expect(w.windows[1]!.isEnded).toBe(true)
+})
+
+for (const platform of ['windows', 'wsl'] as const) {
+  test(`${platform === 'wsl' ? 'under WSL' : 'on Windows'} Edge draws an HTML page without the network, and the window shows it`, SLOW, async ($, on) => {
+    const w = world(on, { platform, env: platform === 'wsl' ? { WSLENV: 'WT_SESSION' } : { TEMP: 'C:\\Temp' } })
+    await startSession($, platform === 'wsl' ? '/project/app' : WIN_ROOT)
+    const page = platform === 'wsl' ? PAGE : WIN_PAGE
+    const ui = await reply($, `Saved: \`${page}\``)
+    await w.clock.settle()
+    const env = w.runEnvs[w.runs.findIndex(argv => argv[0] === 'powershell.exe')]!
+    expect(env).toMatchObject({ IMAGE_PREVIEW_FILE: page, IMAGE_PREVIEW_OUT_DIR: platform === 'wsl' ? '/tmp/claude-501/quick-peek' : 'C:\\Temp\\claude\\quick-peek', IMAGE_PREVIEW_OUT_NAME: '1.png' })
+    expect(env.IMAGE_PREVIEW_SWITCHES!.split('\n')).toContain('--proxy-server=http://127.0.0.1:9')
+    if (platform === 'wsl') expect(env.WSLENV).toBe('WT_SESSION:IMAGE_PREVIEW_FILE/p:IMAGE_PREVIEW_OUT_DIR/p:IMAGE_PREVIEW_OUT_NAME:IMAGE_PREVIEW_SWITCHES:IMAGE_PREVIEW_MS')
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    await point(ui, 'enter')
+    await w.clock.advance(100)
+    expect(w.windows.map(opened => opened.env.IMAGE_PREVIEW_FILE)).toEqual([platform === 'wsl' ? '/tmp/claude-501/quick-peek/1.png' : 'C:\\Temp\\claude\\quick-peek\\1.png'])
+  })
+}
+
+test('going from one path to the next ends the first window and opens the next', SLOW, async ($, on) => {
+  const w = world(on, { platform: 'wsl' })
+  await startSession($)
+  const ui = await reply($, `Saved: ${PHOTO} ${LONG_PHOTO}`)
+  await point(ui, 'enter')
+  await w.clock.advance(100)
+  await point(ui, 'leave')
+  await point(ui, 'enter', 'path:1:0')
+  await w.clock.advance(200)
+  expect(w.windows.map(opened => [opened.env.IMAGE_PREVIEW_FILE, opened.isEnded])).toEqual([[PHOTO, true], [LONG_PHOTO, false]])
+})
+
+test('a window that can not open is said in the debug log and tried again after five minutes', SLOW, async ($, on) => {
+  const w = world(on, { platform: 'wsl', failing: ['window'] })
+  await startSession($)
+  const ui = await reply($, `Saved: ${PHOTO}`)
+  const visit = async () => {
+    await point(ui, 'enter')
+    await w.clock.advance(100)
+    await point(ui, 'leave')
+    await w.clock.advance(100)
+  }
+  await visit()
+  await visit()
+  expect(w.windows).toHaveLength(1)
+  expect(w.logs.filter(line => line.to === 'debug' && line.text.includes('error: no display'))).toHaveLength(1)
+  await w.clock.advance(5 * 60 * 1000)
+  await visit()
+  expect(w.windows).toHaveLength(2)
+})
+
+test('over SSH no window opens: it would be on another machine\'s desktop', SLOW, async ($, on) => {
+  const w = world(on, { platform: 'wsl', env: { SSH_CONNECTION: '10.0.0.2 50000 10.0.0.1 22' } })
+  await startSession($)
+  const ui = await reply($, `Saved: ${PHOTO}`)
+  await point(ui, 'enter')
+  await w.clock.advance(100)
+  expect(w.windows).toHaveLength(0)
+})
+
+test('Edge is looked for in each folder Windows installs it in, and its own folder goes when it is done', () => {
+  for (const name of ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA']) expect(EDGE).toContain(`'${name}'`)
+  expect(EDGE.indexOf('Remove-Item $work')).toBeGreaterThan(EDGE.indexOf('} finally {'))
 })
 
 test('the card of a panorama, low at full width, stands right over its path', async ($, on) => {

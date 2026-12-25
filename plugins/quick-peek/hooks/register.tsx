@@ -1,7 +1,7 @@
 // The paths in a reply become links: under the pointer the terminal shows a card by the path (name,
 // size, age, and for code its first lines), a click shows the path in the file manager, and with
 // Alt opens it, unless it is a program or a script; a `file:` address the other way round. Terminal only. Based on quick-peek from
-// better-claude (MIT, ../LICENSE), without its windows.
+// better-claude (MIT, ../LICENSE).
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import { isRunnable } from './code'
@@ -12,6 +12,7 @@ import { nameOf } from './paths'
 import { fit, forgetPictures } from './picture'
 import { forgetPlans, planOf, statOf } from './plan'
 import type { DrawnItem, Measured, Plan, Target } from './plan'
+import { closeWindow, forgetWindow, openWindow } from './popup'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
@@ -38,6 +39,8 @@ const ledger = new Ledger()
 const linked = new Map<string, { spots: Spot[]; slack: number; placed: string; cards: Card[]; copied: string }>()
 // The hover group of each card, short: a group's name holds 64 characters at most.
 const scopes = new Map<string, string>()
+// The picture a window shows for each path drawn as a link.
+const windows = new Map<string, string>()
 
 // What the debug log has been told already: a failure that stays would be written at every
 // drawing of a reply. A hundred distinct ones are plenty to go on.
@@ -54,6 +57,8 @@ function forget () {
   ledger.clear()
   linked.clear()
   scopes.clear()
+  windows.clear()
+  forgetWindow()
 }
 
 const ago = (ms: number) => {
@@ -245,7 +250,8 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const part = parts.get(run.link) ?? 0
           parts.set(run.link, part + 1)
           const target = targets[run.link]!
-          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), scope: scopeOf(layout.requestId, run.link, -1), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
+          if (target.window !== undefined) windows.set(target.path, target.window)
+          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), ...(target.window !== undefined && { isWindowed: true }), scope: scopeOf(layout.requestId, run.link, -1), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
           // The terminal opens the card itself while the pointer is on the path, moved left far
           // enough to end inside the reply. A card that does not fit the screen it shifts whole,
           // onto the path itself: so `placeOf` picks where the card goes.
@@ -448,7 +454,16 @@ export const register: Register = (on) => {
   on('ui.message', async ($, e, next) => {
     const result = await next(e)
     if (!e.element.startsWith('path:')) return result
-    const data = e.data as { path?: unknown; isClicked?: unknown; isAlt?: unknown; isAddress?: unknown } | null
+    const data = e.data as { path?: unknown; isOver?: unknown; isClicked?: unknown; isAlt?: unknown; isAddress?: unknown } | null
+    if (typeof data?.path === 'string' && typeof data.isOver === 'boolean') {
+      const target = `${e.requestId}/${e.element}`
+      const file = windows.get(data.path)
+      if (!data.isOver) closeWindow(target)
+      else if (file !== undefined) void openWindow($, target, file).then(why => { if (why !== undefined) logOnce($, `no window: ${why}; the next is tried in five minutes`) })
+      return result
+    }
+    // A window left open would lie over the program the click opens.
+    if (data?.isClicked === true) closeWindow()
     // An address is written to be opened: a click opens it, an alt-click shows it.
     if (typeof data?.path === 'string' && data.isClicked === true) void reveal($, data.path, (data.isAlt === true) !== (data.isAddress === true))
     return result

@@ -1,8 +1,8 @@
 // The programs that read a pasted picture and write it as a BMP or a PNG the plugin can use.
 import type { EngineInterface } from 'claude-code'
 
+import { readerCommand } from './reader'
 import type { System } from './system'
-import { readerCommand } from './window'
 
 type Engine = EngineInterface
 

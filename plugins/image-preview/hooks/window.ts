@@ -1,9 +1,10 @@
-// What Windows does for a picture, on Windows and under WSL: both scripts are PowerShell, taking
-// what they need from the environment.
+// A picture in a window of its own, on Windows and under WSL, by a PowerShell script that takes what
+// it needs from the environment. Each plugin installs as a folder of its own, so both carry this
+// file; `cargo test -p checks` keeps the two copies the same.
 
 // GDI+ reads PNG, JPEG, GIF, BMP and TIFF but no WebP; the codecs of Windows read that too, so a
 // picture GDI+ gives up on goes through them and comes back as a PNG in memory.
-const OPEN_PICTURE = String.raw`
+export const OPEN_PICTURE = String.raw`
 function Open-Picture ($path) {
   try { return [System.Drawing.Image]::FromFile($path) } catch { }
   Add-Type -AssemblyName PresentationCore, WindowsBase
@@ -134,40 +135,11 @@ function encodedCommand (script: string) {
   return bytes.toBase64()
 }
 
-// Reads a picture with what every Windows has, for a machine without ImageMagick: writes
-// IMAGE_PREVIEW_FILE as IMAGE_PREVIEW_FORMAT (`bmp` or `png`) to IMAGE_PREVIEW_OUT_NAME in
-// IMAGE_PREVIEW_OUT_DIR, its longer side IMAGE_PREVIEW_SIDE (`n` stretched or shrunk to it, `n>`
-// only shrunk, none as it is). The folder comes apart from the name because WSLENV carries over
-// only a path that exists.
-export const READER = String.raw`
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-${OPEN_PICTURE}
-$image = Open-Picture $env:IMAGE_PREVIEW_FILE
-$side = "$env:IMAGE_PREVIEW_SIDE"
-$scale = 1.0
-if ($side) {
-  $scale = [int]$side.TrimEnd('>') / [Math]::Max($image.Width, $image.Height)
-  if ($side.EndsWith('>')) { $scale = [Math]::Min(1.0, $scale) }
-}
-$width = [Math]::Max(1, [int]($image.Width * $scale))
-$height = [Math]::Max(1, [int]($image.Height * $scale))
-$bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-$graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-$graphics.DrawImage($image, 0, 0, $width, $height)
-$graphics.Dispose()
-[System.IO.Directory]::CreateDirectory($env:IMAGE_PREVIEW_OUT_DIR) | Out-Null
-$format = if ($env:IMAGE_PREVIEW_FORMAT -eq 'png') { [System.Drawing.Imaging.ImageFormat]::Png } else { [System.Drawing.Imaging.ImageFormat]::Bmp }
-$bitmap.Save((Join-Path $env:IMAGE_PREVIEW_OUT_DIR $env:IMAGE_PREVIEW_OUT_NAME), $format)
-`
-
 /**
  * A PowerShell script run with `env`: no profile, no questions, no script policy. From WSL the
  * variables cross into Windows through WSLENV, the ones in `paths` turned into Windows paths.
  */
-function powershell (script: string, env: Record<string, string>, paths: string[], inherited?: string) {
+export function powershell (script: string, env: Record<string, string>, paths: string[], inherited?: string) {
   const names = Object.keys(env).map(name => (paths.includes(name) ? `${name}/p` : name))
   return {
     argv: ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedCommand(script)],
@@ -179,10 +151,4 @@ function powershell (script: string, env: Record<string, string>, paths: string[
 export function windowCommand (file: string, size: number, life: number, inherited?: string) {
   const env = { IMAGE_PREVIEW_FILE: file, IMAGE_PREVIEW_SIZE: String(size), IMAGE_PREVIEW_LIFE: String(life) }
   return powershell(WINDOWS, env, ['IMAGE_PREVIEW_FILE'], inherited)
-}
-
-/** Windows reading `file` into `name` in the folder `dir`, as `READER` says. */
-export function readerCommand (file: string, dir: string, name: string, format: 'bmp' | 'png', side: string | undefined, inherited?: string) {
-  const env = { IMAGE_PREVIEW_FILE: file, IMAGE_PREVIEW_OUT_DIR: dir, IMAGE_PREVIEW_OUT_NAME: name, IMAGE_PREVIEW_FORMAT: format, IMAGE_PREVIEW_SIDE: side ?? '' }
-  return powershell(READER, env, ['IMAGE_PREVIEW_FILE', 'IMAGE_PREVIEW_OUT_DIR'], inherited)
 }
