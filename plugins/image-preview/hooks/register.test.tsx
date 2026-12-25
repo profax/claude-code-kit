@@ -37,7 +37,7 @@ const posix = (path: string) => path.replace(/^\/.*\/(?=[A-Za-z]:\\)/, '').repla
  */
 function world (
   on: On,
-  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript, plugins = [] }: { plugins?: object[]; files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
+  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript, plugins = [], tmux }: { plugins?: object[]; tmux?: string; files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
 ) {
   const isWindows = platform === 'windows'
   const temp = isWindows ? posix(`${WIN_TEMP}\\claude`) : '/tmp/claude-501'
@@ -71,6 +71,8 @@ function world (
     if (e.argv[0] === 'uname') return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     // The list of plugins only tells the plugin what is installed.
     if (e.argv.join(' ') === 'claude plugin list --json') return { value: { exitCode: 0, stdout: JSON.stringify(plugins), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    // What tmux says of itself; without `tmux` it is not there to ask.
+    if (e.argv[0] === 'tmux') return { value: { exitCode: tmux === undefined ? 127 : 0, stdout: `${tmux ?? ''}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     runs.push([...e.argv])
     runEnvs.push({ ...e.init?.env })
     // A program in `refusing` runs and fails, printing its text.
@@ -751,12 +753,64 @@ test('in Ghostty the terminal draws the picture itself, from the stored PNG', as
   expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Image', props: { source: { file: `${FOLDER}/images/1.png`, format: 'png' } } })
 })
 
-test('in Ghostty inside tmux, which passes no pictures through, the card is painted in cells', async ($, on) => {
-  const w = world(on, { draft: '[Image #1]', env: { TERM_PROGRAM: 'ghostty', TERM: 'tmux-256color', TMUX: '/tmp/tmux-501/default,4242,0' } })
+const ITERM = { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.10', TERM: 'xterm-256color' }
+const TMUX = { TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.8', TERM: 'tmux-256color', TMUX: '/tmp/tmux-501/default,4242,0', TMUX_PANE: '%3' }
+
+// Each terminal by what it puts in the environment and what tmux says: the terminal outside it,
+// allow-passthrough, focus-events, whether the window is larger than the terminal, control mode.
+const TERMINALS: { name: string; env: Record<string, string>; tmux?: string; draws: 'Image' | 'Raster' }[] = [
+  { name: 'iTerm2', env: ITERM, draws: 'Image' },
+  { name: 'iTerm2 before 3.5, which has no such pictures', env: { ...ITERM, TERM_PROGRAM_VERSION: '3.4.23' }, draws: 'Raster' },
+  { name: 'Ghostty inside tmux that passes pictures on', env: TMUX, tmux: 'ghostty 1.3.1\ton\t1\t0\t0', draws: 'Image' },
+  { name: 'kitty inside tmux that passes pictures on', env: { ...TMUX, KITTY_WINDOW_ID: '1' }, tmux: 'kitty(0.42.1)\tall\t1\t0\t0', draws: 'Image' },
+  { name: 'kitty before 0.28 inside tmux', env: TMUX, tmux: 'kitty(0.27.1)\ton\t1\t0\t0', draws: 'Raster' },
+  { name: 'iTerm2 inside tmux that passes pictures on', env: TMUX, tmux: 'iTerm2 3.7.10\ton\t1\t0\t0', draws: 'Image' },
+  { name: 'iTerm2 inside tmux that passes on from hidden panes too', env: TMUX, tmux: 'iTerm2 3.7.10\tall\t1\t0\t0', draws: 'Raster' },
+  { name: 'iTerm2 inside tmux with a window larger than the terminal', env: TMUX, tmux: 'iTerm2 3.7.10\ton\t1\t1\t0', draws: 'Raster' },
+  { name: 'iTerm2 that shows tmux windows as its own', env: TMUX, tmux: 'iTerm2 3.7.10\ton\t1\t0\t1', draws: 'Raster' },
+  { name: 'Ghostty inside tmux as it is installed, with passthrough off', env: { ...TMUX, TERM_PROGRAM: 'ghostty' }, tmux: 'ghostty 1.3.1\toff\t0\t0\t0', draws: 'Raster' },
+  { name: 'Ghostty inside tmux without focus events', env: TMUX, tmux: 'ghostty 1.3.1\ton\t0\t0\t0', draws: 'Raster' },
+  { name: 'a terminal without pictures inside tmux', env: TMUX, tmux: 'WezTerm 20240203\ton\t1\t0\t0', draws: 'Raster' },
+  { name: 'tmux that does not answer', env: TMUX, draws: 'Raster' },
+  { name: 'Ghostty inside screen', env: { TERM_PROGRAM: 'ghostty', TERM: 'screen-256color', STY: '4242.pts-0' }, draws: 'Raster' }
+]
+for (const { name, env, tmux, draws } of TERMINALS) {
+  test(`${draws === 'Image' ? 'sent the picture as bytes' : 'painted in cells'}: ${name}`, async ($, on) => {
+    const w = world(on, { draft: '[Image #1]', env, tmux })
+    await startSession($)
+    await w.clock.settle()
+    const ui = await band($)
+    await point(ui, 'chip:1')
+    expect(await ui.find({ key: 'image-1' })).toMatchObject(draws === 'Image' ? { type: 'Image', props: { source: { png: PNG } } } : { type: 'Raster' })
+  })
+}
+
+test('where Claude Code draws no picture after all, the card is painted in cells', async ($, on) => {
+  const w = world(on, { draft: '[Image #1]', env: ITERM })
+  const asked: unknown[] = []
+  on('ui.blit', ($, e) => {
+    asked.push(e)
+    return { value: { deny: 'the Image draws its alt here: the terminal draws neither' } }
+  })
   await startSession($)
   await w.clock.settle()
   const ui = await band($)
   await point(ui, 'chip:1')
+  expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Image' })
+  await w.clock.advance(300)
+  expect(asked).toMatchObject([{ key: 'image-1', source: { png: PNG } }])
+  expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Raster' })
+})
+
+test('a picture too large to send at 1024 pixels is sent smaller', async ($, on) => {
+  const w = world(on, { draft: '[Image #1]', env: ITERM, files: { '1.png': 300 * 1024, '1.view.png': 3 * 1024 * 1024 } })
+  await startSession($)
+  await w.clock.settle()
+  const sides = w.runs.filter(argv => argv.at(-1)!.endsWith('1.view.png')).map(argv => argv.at(-2))
+  expect(sides).toEqual(['1024x1024>', '768x768>', '512x512>'])
+  const ui = await band($)
+  await point(ui, 'chip:1')
+  // None of them fits, so the cells stay.
   expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Raster' })
 })
 

@@ -34,9 +34,10 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 /**
  * Everything beneath the plugin: the session (its folder lost when `cwdError` is given), the files that
  * are there, the programs it runs (those in `failing` exit 1), the size in `pixels` of every picture
- * they write, what the engine draws, and the lines the plugin logs.
+ * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
+ * whose first run the engine cuts off, what the engine draws, and the lines the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800] }: { env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [] }: { cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -51,12 +52,15 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   on('session.cwd', () => (cwdError !== undefined ? { deny: cwdError } : { value: cwd ?? root }))
   on('session.id', () => ({ value: 's-1' }))
   on('session.root', () => ({ value: root }))
+  const cut = new Set(cutOff)
   on('process.run', ($, e) => {
+    if (cut.delete(e.argv[0]!)) return { deny: `$.process.run(${e.argv[0]}) aborted` }
     // `uname` only tells the plugin which system it is on; Windows has none.
     if (e.argv[0] === 'uname') {
       if (isWindows) return { deny: 'ENOENT: uname' }
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    if (e.argv[0] === 'tmux') return { value: { exitCode: tmux === undefined ? 127 : 0, stdout: `${tmux ?? ''}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     // The list of plugins only tells the plugin what is installed.
     if (e.argv.join(' ') !== 'claude plugin list --json') {
       runs.push([...e.argv])
@@ -70,6 +74,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   const asked = (path: string) => path.replace(/^\/.*\/(?=[A-Za-z]:\\)/, '')
   on('fs.stat', ($, e) => {
     const path = asked(e.path)
+    if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
     const kind = there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
     return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
@@ -79,7 +84,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     if (path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE) return { value: CODE }
     if (path === ENV) return { value: 'API_TOKEN=sk-live-0123456789\n' }
     // The PNG a reader wrote, by default of a portrait photo: only its header's size matters here.
-    if (path.endsWith('.png')) return { value: { base64: pngHeader(...pixels) } }
+    if (path.endsWith('.png')) return { value: { base64: pngHeader(...pixels, pngBytes(path)) } }
     return { deny: `ENOENT: ${e.path}` }
   })
   // The window by the pointer: says it is shown, then a `.` every tenth of a second until it is ended.
@@ -114,8 +119,8 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
 }
 
 /** A PNG's signature and header chunk, which name its size. */
-function pngHeader (width: number, height: number) {
-  const bytes = new Uint8Array(33)
+function pngHeader (width: number, height: number, length: number) {
+  const bytes = new Uint8Array(Math.max(33, length))
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
   const view = new DataView(bytes.buffer)
   view.setUint32(16, width)
@@ -627,6 +632,74 @@ test('in Ghostty the card of a picture shows the picture under its name, shrunk 
   expect(await ui.find({ type: 'Text', text: /avatar\.jpg · 12\.0 MB · / })).toBeDefined()
   // A portrait 600 by 800 in cells twice as tall as wide: 24 rows take 36 columns.
   expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: png, format: 'png' }, columns: 36, rows: 24 } })
+})
+
+const ITERM = { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.10' }
+const bytesOf = (base64: string) => Uint8Array.fromBase64(base64).length
+const sentIn = async (ui: Awaited<ReturnType<typeof reply>>) =>
+  (await ui.findAll({ type: 'Image' })).map(image => bytesOf((image.props.source as { png: string }).png))
+
+for (const [name, env, tmux] of [
+  ['in iTerm2', ITERM, undefined],
+  ['in Ghostty inside tmux that passes pictures on', { TERM_PROGRAM: 'tmux', TMUX: '/tmp/tmux-501/default,1,0', TMUX_PANE: '%0' }, 'ghostty 1.3.1\ton\t1\t0\t0']
+] as const) {
+  test(`${name} the card of a picture sends the picture itself`, async ($, on) => {
+    const w = world(on, { platform: 'macos', env, tmux })
+    await startSession($)
+    const ui = await reply($, `Saved: ${PHOTO}`)
+    await w.clock.settle()
+    expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { columns: 36, rows: 24 } })
+    expect(await sentIn(ui)).toEqual([1024])
+  })
+}
+
+for (const program of ['uname', 'tmux', 'sips']) {
+  test(`a run of ${program} cut off with the drawing that asked for it is made again for the next`, async ($, on) => {
+    const env = { TMUX: '/tmp/tmux-501/default,1,0', TMUX_PANE: '%0' }
+    const w = world(on, { platform: 'macos', env, tmux: 'ghostty 1.3.1\ton\t1\t0\t0', cutOff: [program] })
+    await startSession($)
+    const first = await reply($, `Saved: ${PHOTO}`)
+    await w.clock.settle()
+    await first.unmount()
+    const next = await reply($, `Saved: ${PHOTO}`)
+    await w.clock.settle()
+    expect(await sentIn(next)).toEqual([1024])
+    // A Mac taken for Linux would read it with ImageMagick.
+    expect(w.runs.filter(argv => argv[0] === 'magick')).toEqual([])
+  })
+}
+
+test('a picture too large to send is written smaller until it fits, and without a fit the card has none', async ($, on) => {
+  const w = world(on, { platform: 'macos', env: ITERM, pixels: [1200, 1600], pngBytes: file => Math.floor(Number(/\.(\d+)\.png$/.exec(file)?.[1] ?? 1600) ** 2 * 0.9) })
+  await startSession($)
+  const ui = await reply($, `Saved: ${PHOTO}`)
+  await w.clock.settle()
+  const sides = w.runs.filter(argv => argv[0] === 'sips').map(argv => Number(argv[5]))
+  expect(sides).toHaveLength(2)
+  expect(sides[1]).toBeGreaterThan(700)
+  expect(await sentIn(ui)).toEqual([Math.floor(sides[1]! ** 2 * 0.9)])
+  await ui.unmount()
+  // Two pictures share the room.
+  const both = await reply($, `Saved: ${PHOTO} ${LONG_PHOTO}`)
+  await w.clock.settle()
+  const sent = await sentIn(both)
+  expect(sent.length).toBeGreaterThan(1)
+  expect(Math.max(...sent)).toBeLessThanOrEqual(256 * 1024)
+  await both.unmount()
+  const many = await reply($, `Saved: ${`${PHOTO} `.repeat(40)}`)
+  await w.clock.settle()
+  expect(await sentIn(many)).toEqual([])
+  expect(await many.find({ type: 'Text', text: /avatar\.jpg · 12\.0 MB/ })).toBeDefined()
+})
+
+test('a path cut into many parts sends its picture on as many cards as one drawing may hold', async ($, on) => {
+  const w = world(on, { platform: 'macos', env: ITERM, pngBytes: () => 400 * 1024 })
+  await startSession($)
+  // The path takes four lines; past 2 MiB of pictures the engine would draw nothing of the reply.
+  const ui = await reply($, `Saved: ${LONG_PHOTO}`, { ...SCREEN, columns: 22 })
+  await w.clock.settle()
+  expect((await ui.findAll({ type: 'Client' })).length).toBeGreaterThan(2)
+  expect(await sentIn(ui)).toEqual([400 * 1024, 400 * 1024])
 })
 
 /** The width of the card and its title, and the columns of the picture on it. */

@@ -32,6 +32,10 @@ const PICTURE_ROWS = 24
 // With these a picture is large enough not to reach past its reply for more.
 const ENOUGH_PICTURE_ROWS = 12
 const MIN_PICTURE_ROWS = 3
+// The most base64 of pictures on a row's own cards, and on those of other replies over it: the engine
+// draws nothing of a tree whose pictures pass 2 MiB. A path cut by the reply's edge has a card for
+// each part, each with the picture.
+const SENT_CHARACTERS = Math.floor(1024 * 1024 * 4 / 3)
 // A picture narrower than this leaves room beside it for the file's name.
 const MIN_TITLE_COLUMNS = 24
 
@@ -148,6 +152,7 @@ const reachOf = (requestId: string) => JSON.stringify(ledger.after(requestId))
  */
 function copiesIn (ui: Ui, rowId: string) {
   const copies: RenderElement[] = []
+  let sent = 0
   for (const [id, reply] of linked) {
     const foot = id === rowId ? undefined : ledger.after(id).find(row => row.id === rowId)
     if (!foot) continue
@@ -158,6 +163,8 @@ function copiesIn (ui: Ui, rowId: string) {
       const bottom = card.below + 1 + foot.foot
       const top = bottom - foot.rows
       if (card.top >= bottom || card.top + card.rows <= top) continue
+      sent += card.picture?.png?.length ?? 0
+      if (sent > SENT_CHARACTERS) return copies
       copies.push(cardBox(ui, card, { bottom: bottom - card.top - card.rows, left: card.left }))
     }
   }
@@ -165,11 +172,11 @@ function copiesIn (ui: Ui, rowId: string) {
 }
 
 /**
- * The count of a reply's lines as it is drawn: the line being drawn, at the least; whether the
- * engine has drawn Markdown of unknown height before it; where a link's card goes; and every link
+ * The count of a reply's lines as it is drawn: the line being drawn, at the least; the base64 of the
+ * pictures on its cards; whether the engine has drawn Markdown of unknown height before it; where a link's card goes; and every link
  * in order.
  */
-type Layout = { requestId: string; row: number; isUnknown: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
+type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
 /**
  * A card as a row drawn after its path draws it again: where it stands against the path's line
  * (`top`, `rows`) or under the transcript (`under` lines below the reply's foot), its column from
@@ -177,8 +184,8 @@ type Layout = { requestId: string; row: number; isUnknown: boolean; x: number; p
  * unless the engine draws Markdown of unknown height both above the path and below it.
  */
 type Card = { scope: string; top?: number; under?: number; rows: number; left: number; width: number; title: string; source?: string; picture?: Shown; first: number; path: string; line: number; below: number; isAfterUnknown: boolean; isBeforeUnknown: boolean; isExact: boolean }
-/** A picture on a card: the PNG the terminal reads, and the cells it takes. */
-type Shown = { file: string; columns: number; rows: number }
+/** A picture on a card: the PNG the terminal reads, or is sent as `png`, and the cells it takes. */
+type Shown = { file: string; png?: string; columns: number; rows: number }
 
 /** `text` with spaces after it up to `width` cells. */
 const padded = (text: string, width: number) => text + ' '.repeat(Math.max(0, width - widthOf(text)))
@@ -222,7 +229,7 @@ function cardBox (ui: Ui, card: Card, at: { top?: number; bottom?: number; left:
       {card.source !== undefined && numbered(ui, card.source, card.first, card.width, card.path)}
       {picture && (
         <Box flexDirection="row">
-          <Image source={{ file: picture.file, format: 'png' }} columns={picture.columns} rows={picture.rows} alt=" " />
+          <Image source={picture.png === undefined ? { file: picture.file, format: 'png' } : { png: picture.png }} columns={picture.columns} rows={picture.rows} alt=" " />
           {side > 0 && <Text>{Array.from({ length: picture.rows }, () => ' '.repeat(side)).join('\n')}</Text>}
         </Box>
       )}
@@ -266,7 +273,10 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const place = layout.place(spot)
           const source = excerpt && place.lines > 0 ? excerpt.source.split('\n').slice(0, place.lines).join('\n') : undefined
           const cells = target.picture && whole && place.lines >= Math.min(MIN_PICTURE_ROWS, whole.rows) ? fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), place.lines) : undefined
-          const picture = cells && { file: target.picture!.file, ...cells }
+          const png = target.picture?.png
+          const isSent = layout.sent + (png?.length ?? 0) <= SENT_CHARACTERS
+          const picture = cells && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...cells } : undefined
+          if (picture) layout.sent += png?.length ?? 0
           const title = titleOf(target, picture?.columns)
           const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
@@ -372,10 +382,10 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
 function draw (ui: Ui, e: Message, plan: Plan) {
-  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {

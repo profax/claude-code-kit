@@ -1,5 +1,5 @@
-// A picture a reply names is shown on its card where the terminal draws pictures (Ghostty and
-// kitty): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
+// A picture a reply names is shown on its card where the terminal draws pictures (Ghostty, kitty
+// and iTerm2, and tmux that passes them on): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
 // sips on macOS or by ImageMagick. A PDF shows its first page, written by sips on macOS or by
 // pdftoppm. An HTML page is shown as it looks: Quick Look draws it on macOS, and Chrome or Chromium
 // on Linux, neither with the network. On Windows and under WSL, whose terminal draws no pictures, a
@@ -9,12 +9,16 @@ import type { EngineInterface, FsStat } from 'claude-code'
 
 import { edgeCommand } from './edge'
 import { nameOf } from './paths'
-import { systemOf } from './system'
+import { isCutOff, run, systemOf } from './system'
+import { graphicsOf } from './terminal'
 
 type Engine = EngineInterface
 
-/** A picture as the terminal draws it: the PNG written of it, and that PNG's size in pixels. */
-export type Picture = { file: string; width: number; height: number }
+/**
+ * A picture as the terminal draws it: the PNG written of it, that PNG's size in pixels, and the PNG
+ * itself in base64 for a terminal that is sent the bytes.
+ */
+export type Picture = { file: string; width: number; height: number; png?: string }
 
 const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif pdf'.split(' '))
 // What the window reads itself; a page it is given as the PNG Edge wrote.
@@ -39,13 +43,18 @@ const MAX_BYTES = 64 * 1024 * 1024
 // What ImageMagick may take to read a picture: a crafted one could otherwise fill the memory or
 // the disk, or keep it busy for good.
 const LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '512MiB', '-limit', 'area', '128MP', '-limit', 'disk', '1GiB', '-limit', 'time', '30']
+// A picture sent smaller than this, its longer side in pixels, tells nothing on a card.
+const MIN_SIDE = 160
 const KEPT = 100
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
-/** How a picture is shown: on the card, in a window by the pointer, or not at all. */
-export type Showing = 'card' | 'window' | 'none'
+/**
+ * How a picture is shown: on the card, from its file or by its bytes, in a window by the pointer, or
+ * not at all.
+ */
+export type Showing = 'file' | 'bytes' | 'window' | 'none'
 
-// Per path, size and time of change: the picture, null where none could be written, or the
+// Per path, size, time of change and bytes allowed: the picture, null where none could be written, or the
 // writing under way.
 const pictures = new Map<string, Picture | null | Promise<void>>()
 let drawing: Promise<Showing> | undefined
@@ -80,19 +89,18 @@ const isPdf = (path: string) => extensionOf(path) === 'pdf'
 export const isWindowed = (path: string) => WINDOW_EXTENSIONS.has(extensionOf(path))
 
 /**
- * How pictures are shown here. Ghostty and kitty draw one from a file; inside tmux their variables
- * are still there, but tmux passes no pictures through. On Windows and under WSL a window shows it,
- * though not over SSH, where it would open on another machine's desktop.
+ * How pictures are shown here. On Windows and under WSL a window shows them, unless the terminal reads
+ * them itself, though not over SSH, where it would open on another machine's desktop.
  */
 export function showingOf ($: Engine) {
   return (drawing ??= (async (): Promise<Showing> => {
-    const [program, term, kittyWindow, tmux, sshConnection, sshTty] = await Promise.all([
-      $.env.get('TERM_PROGRAM'), $.env.get('TERM'), $.env.get('KITTY_WINDOW_ID'), $.env.get('TMUX'), $.env.get('SSH_CONNECTION'), $.env.get('SSH_TTY')
-    ])
-    if (tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)) return 'card'
-    const system = await systemOf($)
-    return (system === 'windows' || system === 'wsl') && sshConnection === undefined && sshTty === undefined ? 'window' : 'none'
-  })())
+    const [graphics, system, sshConnection, sshTty] = await Promise.all([graphicsOf($), systemOf($), $.env.get('SSH_CONNECTION'), $.env.get('SSH_TTY')])
+    const canWindow = (system === 'windows' || system === 'wsl') && sshConnection === undefined && sshTty === undefined
+    return graphics !== 'file' && canWindow ? 'window' : graphics
+  })().catch(error => {
+    drawing = undefined
+    throw error
+  }))
 }
 
 /**
@@ -108,7 +116,10 @@ function folderOf ($: Engine) {
     const path = `${(named || '/tmp').replace(/\/+$/, '')}/claude-${uid}/quick-peek/${session}`
     if ((await $.process.run(['mkdir', '-p', path])).exitCode !== 0) throw new Error(`can't create ${path}`)
     return path
-  })())
+  })().catch(error => {
+    folder = undefined
+    throw error
+  }))
 }
 
 /** A PNG's width and height from its header; undefined for anything else. */
@@ -162,7 +173,7 @@ async function writePage ($: Engine, path: string): Promise<Picture | null> {
   try {
     for (const browser of BROWSERS) {
       // One browser's failure, or its time running out, leaves the next to try.
-      const ran = await $.process.run([browser, ...SWITCHES, `--user-data-dir=${profile}`, `--screenshot=${base}.png`, address], { timeoutMs: BROWSER_MS }).catch(() => undefined)
+      const ran = await run($, [browser, ...SWITCHES, `--user-data-dir=${profile}`, `--screenshot=${base}.png`, address], { timeoutMs: BROWSER_MS })
       const picture = ran?.exitCode === 0 ? await pngAt($, `${base}.png`) : null
       if (picture) return picture
     }
@@ -188,27 +199,56 @@ async function write ($: Engine, path: string): Promise<Picture | null> {
       : ['magick', 'convert'].map(name => [name, ...LIMITS, `${path}[0]`, '-resize', `${SIDE}x${SIDE}>`, `PNG:${out}`]))
   ]
   for (const argv of readers) {
-    if ((await $.process.run(argv).catch(() => undefined))?.exitCode !== 0) continue
+    if ((await run($, argv))?.exitCode !== 0) continue
     return pngAt($, out)
   }
   return null
 }
 
+/** Writes the PNG `file` as `out`, `side` pixels its longer side. False where no program manages it. */
+async function shrink ($: Engine, file: string, out: string, side: number) {
+  const readers = [
+    ...((await systemOf($)) === 'macos' ? [['sips', '-s', 'format', 'png', '-Z', String(side), file, '--out', out]] : []),
+    ...['magick', 'convert'].map(name => [name, ...LIMITS, file, '-resize', `${side}x${side}>`, `PNG:${out}`])
+  ]
+  for (const argv of readers) if ((await run($, argv))?.exitCode === 0) return true
+  return false
+}
+
+/** `picture` with its bytes, at most `room` of them, made smaller until they fit. Null where they can't. */
+async function sent ($: Engine, picture: Picture, room: number): Promise<Picture | null> {
+  let file = picture.file
+  let side = Math.max(picture.width, picture.height)
+  for (;;) {
+    const { size } = await $.fs.stat(file)
+    if (size <= room) return { ...picture, file, png: (await $.fs.read(file, { as: 'bytes' })).base64 }
+    // A PNG's bytes go with its area, and a little more to a pixel in a smaller one.
+    side = Math.floor(side * Math.min(0.9, 0.95 * Math.sqrt(room / size)))
+    if (side < MIN_SIDE) return null
+    file = picture.file.replace(/\.png$/, `.${side}.png`)
+    if (!(await shrink($, picture.file, file, side))) return null
+  }
+}
+
 /**
- * The picture at `path` as the terminal draws it. Undefined while it is being written, and `ready`
- * is called once it is; null where it can't be.
+ * The picture at `path` as the terminal draws it, with its bytes where `room`, the most of them, is
+ * given. Undefined while it is being written, and `ready` is called once it is; null where it can't
+ * be.
  */
-export function pictureAt ($: Engine, path: string, stat: FsStat, ready: () => void): Picture | null | undefined {
+export function pictureAt ($: Engine, path: string, stat: FsStat, ready: () => void, room?: number): Picture | null | undefined {
   if (stat.kind !== 'file' || stat.size > MAX_BYTES) return null
-  const key = `${path}\n${stat.size}\n${stat.mtimeMs}`
+  const key = `${path}\n${stat.size}\n${stat.mtimeMs}\n${room ?? ''}`
   const known = pictures.get(key)
   if (known instanceof Promise) return undefined
   if (known !== undefined) return known
   if (pictures.size >= KEPT) pictures.delete(pictures.keys().next().value!)
-  const writing = (isPage(path) ? inTurn(() => writePage($, path)) : write($, path)).catch(() => null).then(picture => {
+  const drawn = isPage(path) ? inTurn(() => writePage($, path)) : write($, path)
+  const writing = drawn.then(picture => (picture && room !== undefined ? sent($, picture, room) : picture)).catch(error => (isCutOff(error) ? undefined : null)).then(picture => {
     if (pictures.get(key) !== writing) return
-    pictures.set(key, picture)
-    if (picture) ready()
+    // Cut off with the drawing that asked for it, it is written again for the next.
+    if (picture === undefined) pictures.delete(key)
+    else pictures.set(key, picture)
+    if (picture !== null) ready()
   })
   pictures.set(key, writing)
   return undefined

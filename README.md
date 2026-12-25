@@ -183,11 +183,27 @@ prompts you already sent.
 
 How the picture is shown depends on the terminal:
 
-- Ghostty and kitty draw the picture themselves.
-- Other terminals show it in colored cells, and so do Ghostty and kitty inside
-  tmux, which passes no pictures through. If your terminal can show pictures,
-  set `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` before you start Claude Code, and
-  the card sends it the picture instead.
+- Ghostty, kitty and iTerm2 3.5 or later draw the picture themselves.
+- Inside tmux they draw it once tmux lets pictures through, which it doesn't by
+  default (see below).
+- Other terminals show it in colored cells. If yours can show pictures, set
+  `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` before you start Claude Code, and the
+  card sends it the picture instead.
+
+For pictures inside tmux you need tmux 3.3 or later and kitty 0.28 or later,
+Ghostty, or iTerm2 3.5 or later. Add these lines to `~/.tmux.conf`, run
+`tmux source-file ~/.tmux.conf`, detach from tmux and attach again, and
+restart Claude Code:
+
+```
+set -g allow-passthrough on
+set -g focus-events on
+```
+
+Claude Code needs both lines. The first one lets any program in tmux send its
+own commands to your terminal. Without them you see the colored cells here, and
+quick-peek cards have no picture. Inside tmux, iTerm2 asks once whether to show
+the picture.
 
 On Windows and under WSL, a window by the pointer takes the place of the
 colored cells, inside tmux too. The window takes no focus and closes when the
@@ -208,11 +224,12 @@ lines, or the lines around the one the path names. Files that usually hold
 secrets, such as `.env` and `.npmrc`, show no lines, while samples such as
 `.env.example` do.
 
-In Ghostty and kitty the card of a picture shows the picture itself; on
-macOS it is read with `sips`, on Linux with ImageMagick. A PDF shows its first
-page, read with `sips` on macOS and with `pdftoppm` from Poppler on Linux;
-without `pdftoppm` the card has no page. A card with a picture is as wide as
-the picture, so over a narrow one the name is cut short and the age left out.
+Where the terminal draws pictures ([see above](#image-preview)), the card of a
+picture shows the picture itself; on macOS it is read with `sips`, on Linux
+with ImageMagick. A PDF shows its first page, read with `sips` on macOS and
+with `pdftoppm` from Poppler on Linux; without `pdftoppm` the card has no page.
+A card with a picture is as wide as the picture, so over a narrow one the name
+is cut short and the age left out.
 
 In the same terminals an HTML page shows as a picture, drawn with no network
 access: anything it loads from the web is missing. On macOS Quick Look draws
@@ -306,16 +323,16 @@ limits of any subscription login on the machine.
   when you click. On Windows and under WSL it also keeps the window's helper,
   `image-preview-popup-2.dll`, in the Windows temp folder.
 - `quick-peek` reads the size, the date and the lines its card shows of the
-  files a reply names, except the lines of files that hold secrets. In
-  Ghostty and kitty it runs `sips`, ImageMagick, `pdftoppm`, Quick Look
+  files a reply names, except the lines of files that hold secrets. Where the
+  terminal draws pictures it runs `sips`, ImageMagick, `pdftoppm`, Quick Look
   (`qlmanage`), Chrome or Chromium to write a picture, the first page of a PDF
-  or an HTML page the reply names as a PNG of at most 1600 pixels a side, in the `quick-peek` folder of Claude Code's
-  temp folder. On Windows and under WSL it runs PowerShell for the window by
-  the pointer, whose helper it shares with `image-preview`, and Edge to write
-  an HTML page as a PNG there. On a
+  or an HTML page the reply names as a PNG of at most 1600 pixels a side, in
+  the `quick-peek` folder of Claude Code's temp folder. On Windows and under
+  WSL it runs PowerShell for the window by the pointer, whose helper it shares
+  with `image-preview`, and Edge to write an HTML page as a PNG there. On a
   click it runs the file manager. On an Alt-click it opens the file with its
-  default program; a program or a script it shows in the file manager
-  instead. A `file://` address works the other way round.
+  default program; a program or a script it shows in the file manager instead.
+  A `file://` address works the other way round.
 - Each plugin runs `claude plugin list --json` once when Claude Code starts,
   to find another plugin of its name, and `claude plugin uninstall` for it
   only when you choose Remove the other. Keep both is saved in the plugin's

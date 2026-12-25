@@ -2,6 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { readerCommand } from './reader'
+import { run } from './system'
 import type { System } from './system'
 
 type Engine = EngineInterface
@@ -61,7 +62,7 @@ export async function write ($: Engine, system: System, file: string, dir: strin
   let refused: { name: Tool; said: string } | undefined
   for (const name of tool ? [tool] : TOOLS[system]) {
     const { argv, env } = await commandOf($, name, system, file, dir, out, format, side) as { argv: string[]; env?: Record<string, string> }
-    const result = await $.process.run(argv, env && { env }).catch(() => undefined)
+    const result = await run($, argv, env && { env })
     if (result?.exitCode === 0) {
       tool = name
       return true

@@ -40,6 +40,8 @@ const PLAN_MS = 10_000
 // How many plans and excerpts are kept.
 const KEPT = 300
 const CODE_BYTES = 1024 * 1024
+// The most bytes of pictures in a reply where the terminal is sent them, shared by its pictures.
+const SENT_BYTES = 512 * 1024
 // The most of a file's lines a card shows.
 const CARD_LINES = 8
 
@@ -186,6 +188,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
   const isShown = (target: Target) => isPicture(target.path) || (isPage(target.path) && target.line === undefined)
   const showing = targets.some(isShown) ? await showingOf($) : 'none'
   if (showing !== 'none') {
+    const room = showing === 'bytes' ? Math.floor(SENT_BYTES / targets.filter(isShown).length) : undefined
     const ready = () => {
       plans.delete(key)
       $.ui.invalidate('ui.render')
@@ -195,7 +198,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
         if (isWindowed(target.path) && target.stat.kind === 'file') target.window = target.path
         continue
       }
-      const picture = isShown(target) ? pictureAt($, target.path, target.stat, ready) : null
+      const picture = isShown(target) ? pictureAt($, target.path, target.stat, ready, room) : null
       if (picture) {
         if (showing === 'window') target.window = picture.file
         else target.picture = picture

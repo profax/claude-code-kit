@@ -1,5 +1,5 @@
 // A pasted image, [Image #N], previewed on hover: above the prompt box while the prompt is being
-// written, and on the prompts already sent. Ghostty and kitty draw the picture itself, on Windows
+// written, and on the prompts already sent. A terminal that can draws the picture itself, on Windows
 // and under WSL a Windows window by the pointer shows it, and other terminals paint colored cells.
 // Based on image-preview from better-claude (MIT, ../LICENSE), without its macOS and Tk windows.
 import { atom, memberOf, read, update } from 'claude-code'
@@ -9,8 +9,10 @@ import { fit, parseBmp, toCells } from './pixels'
 import { checkConflicts } from './conflicts'
 import { printable } from './printable'
 import { sizeOf } from './size'
-import { forgetSystem, show, systemOf } from './system'
+import { forgetSystem, isCutOff, show, systemOf } from './system'
 import type { System } from './system'
+import { graphicsOf } from './terminal'
+import type { Graphics } from './terminal'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import { forgetReaders, saidBy, write } from './readers'
 import type { Placed, Queued, Row } from './ledger'
@@ -44,8 +46,9 @@ const WAIT_MS = 200
 // Pasting an image puts its token in the box with no edit event: the box is polled.
 const POLL_MS = 500
 const WAIT_TRIES = 15
-// The most a terminal is sent when it takes the picture as bytes.
-const VIEW_PIXELS = 1024
+// The longer side of the picture a terminal is sent as bytes, the first that fits in `VIEW_BYTES`:
+// the engine draws no larger one.
+const VIEW_PIXELS = [1024, 768, 512]
 const VIEW_BYTES = 2 * 1024 * 1024
 // The Windows window: the picture's longer side in pixels, and how many seconds it stays if
 // nothing closes it.
@@ -58,9 +61,8 @@ const KEPT = 8
 
 const sameIds = (a: readonly number[], b: readonly number[] = []) => a.length === b.length && a.every((id, i) => id === b[i])
 
-// Ghostty and kitty read the file themselves; a terminal named by
-// CLAUDE_CODE_FORCE_TERMINAL_IMAGES is sent the bytes; the rest get cells.
-let graphics: 'none' | 'file' | 'bytes' = 'none'
+// Where the terminal shows no pictures the cards are painted in cells.
+let graphics: Graphics = 'none'
 let sessionId: string | undefined
 let folder: string | undefined
 let madeFolder: string | undefined
@@ -282,21 +284,6 @@ async function recount ($: Engine, prompt: string) {
 
 let detecting: Promise<void> | undefined
 
-/** How the terminal shows a picture, by what it and the user put in the environment. */
-async function graphicsOf ($: Engine): Promise<typeof graphics> {
-  const [program, term, kittyWindow, forceImages, tmux] = await Promise.all([
-    $.env.get('TERM_PROGRAM'),
-    $.env.get('TERM'),
-    $.env.get('KITTY_WINDOW_ID'),
-    $.env.get('CLAUDE_CODE_FORCE_TERMINAL_IMAGES'),
-    $.env.get('TMUX')
-  ])
-  // Inside tmux the terminal's own variables are still there, but tmux passes no pictures through
-  // and the engine draws none: the card would hold the picture's name alone.
-  const isNative = tmux === undefined && (program === 'ghostty' || term === 'xterm-ghostty' || term === 'xterm-kitty' || kittyWindow !== undefined)
-  return isNative ? 'file' : /^(1|true|yes|on)$/i.test(forceImages ?? '') ? 'bytes' : 'none'
-}
-
 /**
  * Learns the system and the terminal, once a session: whatever builds a path, runs a program or reads
  * a picture waits for it, since a resumed session draws its prompts before its start is over.
@@ -306,6 +293,9 @@ function detect ($: Engine) {
     system = found
     sep = system === 'windows' ? '\\' : '/'
     graphics = shows
+  }).catch(error => {
+    detecting = undefined
+    throw error
   }))
 }
 
@@ -377,8 +367,11 @@ async function pngOf ($: Engine, file: string, dir: string, out: string) {
 }
 
 async function viewOf ($: Engine, file: string, dir: string, out: string) {
-  if ((await write($, system, file, dir, out, 'png', { pixels: VIEW_PIXELS, isShrinkOnly: true })) !== true || (await $.fs.stat(join(dir, out))).size > VIEW_BYTES) return undefined
-  return (await $.fs.read(join(dir, out), { as: 'bytes' })).base64
+  for (const pixels of VIEW_PIXELS) {
+    if ((await write($, system, file, dir, out, 'png', { pixels, isShrinkOnly: true })) !== true) return undefined
+    if ((await $.fs.stat(join(dir, out))).size <= VIEW_BYTES) return (await $.fs.read(join(dir, out), { as: 'bytes' })).base64
+  }
+  return undefined
 }
 
 /** Keeps the pixels of `id` as the latest, letting go of the oldest past `KEPT` and what was drawn from them. */
@@ -435,6 +428,11 @@ async function load ($: Engine, id: number) {
     const format = file.slice(file.lastIndexOf('.') + 1)
     picture = { file, format, bytes: size, width: pixels.width, height: pixels.height, ...(png && { png }) }
   } catch (error) {
+    // Cut off with the drawing that asked for it, the picture is read again for the next.
+    if (isCutOff(error)) {
+      $.ui.invalidate('ui.render')
+      return
+    }
     if (sessionId === loadingIn) failed.add(id)
     picture = { error: error instanceof Error ? error.message : String(error) }
   } finally {
@@ -512,7 +510,7 @@ function card ({ Box, Image, Raster, Text }: Ui, all: Record<string, Picture>, i
 
   const { columns, rows } = pictureIn(picture, bounds)
   const view = views.get(id)
-  const source = !picture.png ? undefined : graphics === 'file' ? { file: picture.png, format: 'png' as const } : view && { png: view }
+  const source = !picture.png ? undefined : graphics === 'file' ? { file: picture.png, format: 'png' as const } : graphics === 'bytes' && view ? { png: view } : undefined
   const key = `${id}:${columns}x${rows}`
   let painted = cells.get(key)
   if (!source && painted === undefined) {
@@ -542,6 +540,26 @@ function card ({ Box, Image, Raster, Text }: Ui, all: Record<string, Picture>, i
 const sameShown = (a: Shown | null, b: Shown | null) =>
   a === b || (a !== null && b !== null && a.id === b.id && a.target === b.target && a.host === b.host && a.rows === b.rows && a.edge === b.edge && a.lift === b.lift)
 
+// How long a card just opened may take to be drawn.
+const DRAWN_MS = 300
+// The site of the band above the prompt box, whose cards stand in no transcript row.
+let band = ''
+
+/**
+ * Has the cards painted in cells when Claude Code writes only the picture's name in its place: it asks
+ * the terminal itself as it starts, and a terminal slow to answer counts as one without pictures.
+ */
+async function checkDrawn ($: Engine, { id, host }: Shown) {
+  const png = views.get(id)
+  if (graphics !== 'bytes' || png === undefined) return
+  await $.clock.sleep(DRAWN_MS)
+  const { deny } = await $.ui.blit({ requestId: host ?? band, key: `image-${id}`, source: { png } })
+  if (!deny?.includes('draws its alt')) return
+  logOnce($, `the terminal draws no pictures, the cards are painted in cells: ${deny}`)
+  graphics = 'none'
+  $.ui.invalidate('ui.render')
+}
+
 let changing = Promise.resolve()
 
 /**
@@ -561,6 +579,8 @@ function change ($: Engine, next: (now: Shown | null) => Shown | null | Promise<
     if (to?.host && to.host !== last?.host) await update($, memberOf(hosting, { requestId: to.host }), () => true)
     if (to?.edge === 'window') void openWindow($, to.id)
     else closeWindow()
+    // A module unloaded meanwhile has no card left to check.
+    if (to) void checkDrawn($, to).catch(() => undefined)
   })
   changing = run.catch(() => undefined)
   return run
@@ -797,6 +817,7 @@ export const register: Register = (on) => {
     const inBand = now && now.host === null && now.edge !== 'window' ? now.id : undefined
     if (ids.length === 0 && inBand === undefined) return next(e)
     if (e.viewport) ledger.screenRows = e.viewport.rows
+    band = e.requestId
 
     const ui = $.ui.resolve(e)
     const { Box, Client, Text } = ui

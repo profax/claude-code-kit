@@ -1,9 +1,10 @@
 # quick-peek
 
 Paths in Claude's replies become underlined links. Hover one for a card with
-the file's size, age and first lines. In Ghostty and kitty the card shows a
-picture, the first page of a PDF, or an HTML page as a picture. On Windows and
-under WSL, pictures and HTML pages open in a window by the pointer.
+the file's size, age and first lines. In Ghostty, kitty and iTerm2 3.5 or
+later the card shows a picture, the first page of a PDF, or an HTML page as a
+picture; tmux [needs two settings](https://github.com/profax/claude-code-kit#image-preview) for that. On
+Windows and under WSL, pictures and HTML pages open in a window by the pointer.
 
 Click a path to show the file in the file manager, Alt-click to open it. A
 `file://` address works the other way round: click opens it. Programs and

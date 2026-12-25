@@ -11,7 +11,7 @@ first so we can agree on the approach before you write it.
   An installed plugin is a copy of its own folder, so each plugin folder
   carries the same file; `cargo test -p checks` keeps the three copies equal.
 - `hooks/base64.d.ts`, `hooks/conflicts.ts`, `hooks/printable.ts`, `hooks/screen.ts`, `hooks/size.ts`,
-  `hooks/system.ts`, `hooks/window.ts`:
+  `hooks/system.ts`, `hooks/terminal.ts`, `hooks/window.ts`:
   the same modules in both plugins, since neither can import from the other;
   `cargo test -p checks` keeps the two copies of each equal.
 - `quotaline/`: the status line, a Rust program.
