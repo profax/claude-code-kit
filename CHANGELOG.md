@@ -3,6 +3,12 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.17 (unreleased)
+
+- **quick-peek**: in Ghostty and kitty, the card of an HTML page shows the
+  page as it looks instead of its code. On macOS Quick Look draws it, on Linux
+  an installed Chrome or Chromium, and the page can't reach the network.
+
 ## 0.1.16 (2026-12-25)
 
 - **quotaline** shows how many times the session's context has been

@@ -1,7 +1,9 @@
 // A picture a reply names is shown on its card where the terminal draws pictures (Ghostty and
 // kitty): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
 // sips on macOS or by ImageMagick. A PDF shows its first page, written by sips on macOS or by
-// pdftoppm. Elsewhere, and until it is written, the card shows the name, size and age alone.
+// pdftoppm. An HTML page is shown as it looks: Quick Look draws it on macOS, and Chrome or Chromium
+// on Linux, neither with the network. Elsewhere, and until it is written, the card shows the name,
+// size and age, and a page's first lines.
 import type { EngineInterface, FsStat } from 'claude-code'
 
 import { nameOf } from './paths'
@@ -13,6 +15,14 @@ type Engine = EngineInterface
 export type Picture = { file: string; width: number; height: number }
 
 const EXTENSIONS = new Set('png jpg jpeg gif webp bmp tif tiff heic heif avif pdf'.split(' '))
+const PAGES = new Set(['html', 'htm', 'xhtml'])
+const BROWSERS = ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser']
+// The side of the square of a page a browser draws, in the page's own pixels.
+const PAGE_SIDE = 1280
+// A page is drawn as soon as a reply names it, so it must not reach the network: every address goes
+// to a proxy that isn't there, this machine's too, and WebRTC, which passes a proxy by, may send
+// nothing around it.
+const OFFLINE = ['--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp']
 // The longer side written, in pixels: a card is at most a hundred columns wide, and a column is
 // about 16 pixels on a high-density screen.
 const SIDE = 1600
@@ -30,6 +40,8 @@ const pictures = new Map<string, Picture | null | Promise<void>>()
 let drawing: Promise<boolean> | undefined
 let folder: Promise<string> | undefined
 let written = 0
+// The pages, drawn one at a time: a reply may name twenty, and each takes a browser of its own.
+let drawingPages: Promise<unknown> = Promise.resolve()
 
 /** Forgets the pictures and what the terminal draws: a session starts, maybe in another terminal. */
 export function forgetPictures () {
@@ -47,6 +59,9 @@ function extensionOf (path: string) {
 
 /** Whether the file is a picture by its name; a PDF is one, shown by its first page. */
 export const isPicture = (path: string) => EXTENSIONS.has(extensionOf(path))
+
+/** Whether the file is an HTML page by its name. */
+export const isPage = (path: string) => PAGES.has(extensionOf(path))
 
 const isPdf = (path: string) => extensionOf(path) === 'pdf'
 
@@ -77,6 +92,53 @@ function sizeOfPng (bytes: Uint8Array) {
   return { width: view.getUint32(16), height: view.getUint32(20) }
 }
 
+/** The PNG at `file` with its size; null where there is none. */
+async function pngAt ($: Engine, file: string): Promise<Picture | null> {
+  const bytes = await $.fs.read(file, { as: 'bytes' }).catch(() => undefined)
+  const size = bytes && sizeOfPng(Uint8Array.fromBase64(bytes.base64))
+  return size && size.width > 0 && size.height > 0 ? { file, ...size } : null
+}
+
+/** What a browser is run with to write the page at `path` as `out`, its profile in `profile`. */
+const browserArgs = (path: string, out: string, profile: string) => [
+  '--headless', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
+  '--disable-background-networking', '--hide-scrollbars', ...OFFLINE, `--window-size=${PAGE_SIDE},${PAGE_SIDE}`,
+  // Two seconds of the page's own time for its scripts, which pass at once.
+  '--virtual-time-budget=2000', `--screenshot=${out}`, `file://${path.split('/').map(encodeURIComponent).join('/')}`
+]
+
+/** Runs `draw` once the pages asked for before it are done. */
+function inTurn (draw: () => Promise<Picture | null>) {
+  const drawn = drawingPages.then(draw)
+  drawingPages = drawn.catch(() => undefined)
+  return drawn
+}
+
+/** Writes the HTML page at `path` as a PNG of how it looks at its top. Null where nothing draws it. */
+async function writePage ($: Engine, path: string): Promise<Picture | null> {
+  const system = await systemOf($)
+  if (system === 'windows') return null
+  const base = `${await folderOf($)}/${++written}`
+  if (system === 'macos') {
+    // Quick Look names the PNG after the page, so each page has a folder of its own.
+    if ((await $.process.run(['mkdir', '-p', base])).exitCode !== 0) return null
+    await $.process.run(['qlmanage', '-t', '-s', String(SIDE), '-o', base, path])
+    return pngAt($, `${base}/${nameOf(path)}.png`)
+  }
+  const profile = `${base}.profile`
+  try {
+    for (const browser of BROWSERS) {
+      // One browser's failure, or its thirty seconds running out, leaves the next to try.
+      const ran = await $.process.run([browser, ...browserArgs(path, `${base}.png`, profile)]).catch(() => undefined)
+      const picture = ran?.exitCode === 0 ? await pngAt($, `${base}.png`) : null
+      if (picture) return picture
+    }
+    return null
+  } finally {
+    await $.process.run(['rm', '-rf', profile]).catch(() => undefined)
+  }
+}
+
 /** Writes the picture at `path` as a PNG, by the first program that manages it. Null when none does. */
 async function write ($: Engine, path: string): Promise<Picture | null> {
   const system = await systemOf($)
@@ -94,9 +156,7 @@ async function write ($: Engine, path: string): Promise<Picture | null> {
   ]
   for (const argv of readers) {
     if ((await $.process.run(argv).catch(() => undefined))?.exitCode !== 0) continue
-    const { base64 } = await $.fs.read(out, { as: 'bytes' })
-    const size = sizeOfPng(Uint8Array.fromBase64(base64))
-    return size && size.width > 0 && size.height > 0 ? { file: out, ...size } : null
+    return pngAt($, out)
   }
   return null
 }
@@ -112,7 +172,7 @@ export function pictureAt ($: Engine, path: string, stat: FsStat, ready: () => v
   if (known instanceof Promise) return undefined
   if (known !== undefined) return known
   if (pictures.size >= KEPT) pictures.delete(pictures.keys().next().value!)
-  const writing = write($, path).catch(() => null).then(picture => {
+  const writing = (isPage(path) ? inTurn(() => writePage($, path)) : write($, path)).catch(() => null).then(picture => {
     if (pictures.get(key) !== writing) return
     pictures.set(key, picture)
     if (picture) ready()

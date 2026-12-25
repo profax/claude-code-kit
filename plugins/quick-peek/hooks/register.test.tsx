@@ -24,6 +24,7 @@ const ENV = '/project/app/.env'
 const PHOTO = '/Users/ana/Pictures/avatar.jpg'
 const LONG_PHOTO = '/Users/ana/Pictures/team-offsite-in-the-mountains-before-sunrise.jpg'
 const PAPER = '/Users/ana/Documents/invoice.pdf'
+const PAGE = '/Users/ana/site/our team#1.html'
 const CODE = ['import { run } from \'./run\'', '', '// Starts it', 'export async function start (port: number) {', '  const server = await run(port)', '  return server', '}', ''].join('\n')
 const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 
@@ -39,7 +40,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   mock.env(on, { ...(isWindows ? { USERPROFILE: WIN_HOME, OS: 'Windows_NT' } : { HOME: '/Users/ana' }), ...(platform === 'wsl' && { WSL_DISTRO_NAME: 'Ubuntu' }), ...env })
   const there: Record<string, 'file' | 'dir'> = isWindows
     ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file' }
-    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [LONG_PHOTO]: 'file', [PAPER]: 'file' }
+    : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [LONG_PHOTO]: 'file', [PAPER]: 'file', [PAGE]: 'file' }
   const root = isWindows ? WIN_ROOT : '/project/app'
   const runs: string[][] = []
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -63,11 +64,11 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     const path = asked(e.path)
     const kind = there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
-    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
+    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
   })
   on('fs.read', ($, e) => {
     const path = asked(e.path)
-    if (path === SOURCE || path === WIN_SOURCE) return { value: CODE }
+    if (path === SOURCE || path === WIN_SOURCE || path === PAGE) return { value: CODE }
     if (path === ENV) return { value: 'API_TOKEN=sk-live-0123456789\n' }
     // The PNG a reader wrote, by default of a portrait photo: only its header's size matters here.
     if (path.endsWith('.png')) return { value: { base64: pngHeader(...pixels) } }
@@ -641,6 +642,49 @@ for (const platform of ['macos', 'linux'] as const) {
     expect(await ui.find({ type: 'Text', text: /invoice\.pdf · 12\.0 MB · / })).toBeDefined()
   })
 }
+
+test('in Ghostty the card of an HTML page shows the page as Quick Look draws it, not its code', async ($, on) => {
+  const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 1600] })
+  await startSession($)
+  const ui = await reply($, `Saved: \`${PAGE}\``)
+  await w.clock.settle()
+  const folder = '/tmp/claude-501/quick-peek/1'
+  expect(w.runs).toContainEqual(['qlmanage', '-t', '-s', '1600', '-o', folder, PAGE])
+  expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: `${folder}/our team#1.html.png` }, columns: 48, rows: 24 } })
+  expect(await ui.find({ type: 'Code' })).toBeUndefined()
+})
+
+test('on Linux a browser draws an HTML page without the network, and its profile is removed', async ($, on) => {
+  const w = world(on, { env: { TERM_PROGRAM: 'ghostty' }, failing: ['google-chrome-stable', 'google-chrome'], pixels: [1280, 1280] })
+  await startSession($)
+  const ui = await reply($, `Saved: \`${PAGE}\``)
+  await w.clock.settle()
+  const ran = w.runs.find(argv => argv[0] === 'chromium')!
+  expect(ran.at(-1)).toBe('file:///Users/ana/site/our%20team%231.html')
+  expect(ran).toContain('--proxy-server=http://127.0.0.1:9')
+  expect(ran).toContain('--proxy-bypass-list=<-loopback>')
+  expect(ran).toContain('--webrtc-ip-handling-policy=disable_non_proxied_udp')
+  expect(w.runs).toContainEqual(['rm', '-rf', '/tmp/claude-501/quick-peek/1.profile'])
+  expect(await ui.find({ type: 'Image' })).toBeDefined()
+  expect(await ui.find({ type: 'Code' })).toBeUndefined()
+})
+
+test('an HTML page shows its lines where no browser draws it, and where the reply names a line', async ($, on) => {
+  const w = world(on, { env: { TERM_PROGRAM: 'ghostty' }, failing: ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser'] })
+  await startSession($)
+  const bare = await reply($, `Saved: \`${PAGE}\``)
+  await w.clock.settle()
+  expect(await bare.find({ type: 'Code' })).toBeDefined()
+  expect(await bare.find({ type: 'Image' })).toBeUndefined()
+  const browsers = () => w.runs.filter(argv => argv[0] === 'chromium').length
+  const before = browsers()
+  expect(before).toBeGreaterThan(0)
+  await bare.unmount()
+  const named = await reply($, `See \`${PAGE}:4\``)
+  await w.clock.settle()
+  expect(await named.find({ type: 'Code' })).toBeDefined()
+  expect(browsers()).toBe(before)
+})
 
 test('the card of a panorama, low at full width, stands right over its path', async ($, on) => {
   const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 160] })

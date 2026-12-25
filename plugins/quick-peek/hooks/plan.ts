@@ -8,7 +8,7 @@ import { blocks, inline, items, markerOf } from './markdown'
 import type { Item, Run } from './markdown'
 import { lineOf, pathOfFileUrl, pathOfSpan, pathsIn, resolve } from './paths'
 import type { Found } from './paths'
-import { drawsPictures, isPicture, pictureAt } from './picture'
+import { drawsPictures, isPage, isPicture, pictureAt } from './picture'
 import type { Picture } from './picture'
 import { printable } from './printable'
 
@@ -182,14 +182,19 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
   // A picture still being written leaves the plan out of the cache: the reply is drawn again once
   // the picture is there.
   let isWaiting = false
-  if (targets.some(target => isPicture(target.path)) && (await drawsPictures($))) {
+  // A page named with a line is wanted for that line.
+  const isShown = (target: Target) => isPicture(target.path) || (isPage(target.path) && target.line === undefined)
+  if (targets.some(isShown) && (await drawsPictures($))) {
     const ready = () => {
       plans.delete(key)
       $.ui.invalidate('ui.render')
     }
     for (const target of targets) {
-      const picture = isPicture(target.path) ? pictureAt($, target.path, target.stat, ready) : null
-      if (picture) target.picture = picture
+      const picture = isShown(target) ? pictureAt($, target.path, target.stat, ready) : null
+      if (picture) {
+        target.picture = picture
+        delete target.code
+      }
       if (picture === undefined) isWaiting = true
     }
   }

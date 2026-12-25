@@ -209,7 +209,11 @@ as `.env` and `.npmrc`, show no lines, while samples such as `.env.example`
 do. In Ghostty and kitty the card of a picture shows the picture itself; on
 macOS it is read with `sips`, on Linux with ImageMagick. A PDF shows its first
 page, read with `sips` on macOS and with `pdftoppm` from Poppler on Linux;
-without it the card has no page. A card with a picture is as wide as the
+without it the card has no page. An HTML page shows as it looks, not as code:
+on macOS Quick Look draws it, without its scripts, and on Linux an installed
+Chrome or Chromium does. Neither lets the page reach the network. Without a
+browser, or when the path names a line, as in `page.html:42`, the card shows
+the page's code. A card with a picture is as wide as the
 picture, so over a narrow one the name is cut short and the age left out. Click to show the file in Finder, Explorer or your Linux file manager.
 Alt-click opens it in its default program. A program or a script, such as an
 `.exe`, a `.command` or a file with no extension, isn't run: Alt-click shows
@@ -291,8 +295,9 @@ limits of any subscription login on the machine.
   `image-preview-popup-2.dll`, in the Windows temp folder.
 - `quick-peek` reads the size, the date and the lines its card shows of the
   files a reply names, except the lines of files that hold secrets. In
-  Ghostty and kitty it runs `sips`, ImageMagick or `pdftoppm` to write a
-  picture or the first page of a PDF the reply names as a PNG of at most 1600 pixels a side, in the `quick-peek` folder of Claude Code's
+  Ghostty and kitty it runs `sips`, ImageMagick, `pdftoppm`, Quick Look
+  (`qlmanage`), Chrome or Chromium to write a picture, the first page of a PDF
+  or an HTML page the reply names as a PNG of at most 1600 pixels a side, in the `quick-peek` folder of Claude Code's
   temp folder. On a
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager
