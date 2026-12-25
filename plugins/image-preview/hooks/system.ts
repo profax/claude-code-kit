@@ -18,19 +18,25 @@ export function run ($: Engine, argv: string[], options?: { env?: Record<string,
   })
 }
 
+// A folder every Mac has and no other system does.
+const MAC_FOLDER = '/System/Library/CoreServices'
+
 let known: Promise<System> | undefined
 
 async function ask ($: Engine): Promise<System> {
   const [os, distro] = await Promise.all([$.env.get('OS'), $.env.get('WSL_DISTRO_NAME')])
   if (os === 'Windows_NT') return 'windows'
   if (distro !== undefined) return 'wsl'
+  // A program may not answer on a busy Mac, and taken for Linux it would have no click work.
+  if ((await $.fs.stat(MAC_FOLDER).catch(() => undefined))?.kind === 'dir') return 'macos'
   return (await run($, ['uname', '-s']))?.stdout.trim() === 'Darwin' ? 'macos' : 'linux'
 }
 
 /**
- * The system, learned once until `forgetSystem`: from `OS`, the distro's name and `uname`. Claude
- * Code 2.1.325 has no `$.session.info()`, and a module that calls it does not load there at all.
- * Throws when its own question is cut off; asked by a caller that was, the others ask again.
+ * The system, learned once until `forgetSystem`: from `OS`, the distro's name, a Mac's own folder
+ * and `uname`. Claude Code 2.1.325 has no `$.session.info()`, and a module that calls it does not
+ * load there at all. Throws when its own question is cut off; asked by a caller that was, the
+ * others ask again.
  */
 export async function systemOf ($: Engine): Promise<System> {
   for (;;) {
