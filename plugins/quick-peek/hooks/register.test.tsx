@@ -49,6 +49,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   const runEnvs: Record<string, string>[] = []
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => (cwdError !== undefined ? { deny: cwdError } : { value: cwd ?? root }))
+  on('session.id', () => ({ value: 's-1' }))
   on('session.root', () => ({ value: root }))
   on('process.run', ($, e) => {
     // `uname` only tells the plugin which system it is on; Windows has none.
@@ -615,7 +616,7 @@ test('in Ghostty the card of a picture shows the picture under its name, shrunk 
   await startSession($)
   const ui = await reply($, `Saved: ${PHOTO}`)
   await w.clock.settle()
-  const png = '/tmp/claude-501/quick-peek/1.png'
+  const png = '/tmp/claude-501/quick-peek/s-1/1.png'
   expect(w.runs).toContainEqual(['sips', '-s', 'format', 'png', '-Z', '1600', PHOTO, '--out', png])
   expect(await ui.find({ type: 'Text', text: /avatar\.jpg · 12\.0 MB · / })).toBeDefined()
   // A portrait 600 by 800 in cells twice as tall as wide: 24 rows take 36 columns.
@@ -659,7 +660,7 @@ for (const platform of ['macos', 'linux'] as const) {
     await w.clock.settle()
     const image = (await ui.find({ type: 'Image' })) as { props: { source: { file: string } } } | undefined
     const png = image?.props.source.file ?? ''
-    expect(png).toMatch(/^\/tmp\/claude-501\/quick-peek\/\d+\.png$/)
+    expect(png).toMatch(/^\/tmp\/claude-501\/quick-peek\/s-1\/\d+\.png$/)
     expect(w.runs).toContainEqual(platform === 'macos'
       ? ['sips', '-s', 'format', 'png', '-Z', '1600', PAPER, '--out', png]
       : ['pdftoppm', '-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', '1600', PAPER, png.slice(0, -'.png'.length)])
@@ -674,7 +675,7 @@ test('in Ghostty the card of an HTML page shows the page as Quick Look draws it,
   await startSession($)
   const ui = await reply($, `Saved: \`${PAGE}\``)
   await w.clock.settle()
-  const folder = '/tmp/claude-501/quick-peek/1'
+  const folder = '/tmp/claude-501/quick-peek/s-1/1'
   expect(w.runs).toContainEqual(['qlmanage', '-t', '-s', '1600', '-o', folder, PAGE])
   expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: `${folder}/our team#1.html.png` }, columns: 48, rows: 24 } })
   expect(await ui.find({ type: 'Code' })).toBeUndefined()
@@ -690,7 +691,7 @@ test('on Linux a browser draws an HTML page without the network, and its profile
   expect(ran).toContain('--proxy-server=http://127.0.0.1:9')
   expect(ran).toContain('--proxy-bypass-list=<-loopback>')
   expect(ran).toContain('--webrtc-ip-handling-policy=disable_non_proxied_udp')
-  expect(w.runs).toContainEqual(['rm', '-rf', '/tmp/claude-501/quick-peek/1.profile'])
+  expect(w.runs).toContainEqual(['rm', '-rf', '/tmp/claude-501/quick-peek/s-1/1.profile'])
   expect(await ui.find({ type: 'Image' })).toBeDefined()
   expect(await ui.find({ type: 'Code' })).toBeUndefined()
 })
@@ -745,13 +746,13 @@ for (const platform of ['windows', 'wsl'] as const) {
     const ui = await reply($, `Saved: \`${page}\``)
     await w.clock.settle()
     const env = w.runEnvs[w.runs.findIndex(argv => argv[0] === 'powershell.exe')]!
-    expect(env).toMatchObject({ IMAGE_PREVIEW_FILE: page, IMAGE_PREVIEW_OUT_DIR: platform === 'wsl' ? '/tmp/claude-501/quick-peek' : 'C:\\Temp\\claude\\quick-peek', IMAGE_PREVIEW_OUT_NAME: '1.png' })
+    expect(env).toMatchObject({ IMAGE_PREVIEW_FILE: page, IMAGE_PREVIEW_OUT_DIR: platform === 'wsl' ? '/tmp/claude-501/quick-peek/s-1' : 'C:\\Temp\\claude\\quick-peek\\s-1', IMAGE_PREVIEW_OUT_NAME: '1.png' })
     expect(env.IMAGE_PREVIEW_SWITCHES!.split('\n')).toContain('--proxy-server=http://127.0.0.1:9')
     if (platform === 'wsl') expect(env.WSLENV).toBe('WT_SESSION:IMAGE_PREVIEW_FILE/p:IMAGE_PREVIEW_OUT_DIR/p:IMAGE_PREVIEW_OUT_NAME:IMAGE_PREVIEW_SWITCHES:IMAGE_PREVIEW_MS')
     expect(await ui.find({ type: 'Code' })).toBeUndefined()
     await point(ui, 'enter')
     await w.clock.advance(100)
-    expect(w.windows.map(opened => opened.env.IMAGE_PREVIEW_FILE)).toEqual([platform === 'wsl' ? '/tmp/claude-501/quick-peek/1.png' : 'C:\\Temp\\claude\\quick-peek\\1.png'])
+    expect(w.windows.map(opened => opened.env.IMAGE_PREVIEW_FILE)).toEqual([platform === 'wsl' ? '/tmp/claude-501/quick-peek/s-1/1.png' : 'C:\\Temp\\claude\\quick-peek\\s-1\\1.png'])
   })
 }
 
