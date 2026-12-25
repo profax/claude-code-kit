@@ -1056,6 +1056,28 @@ fn compactions_are_counted_as_the_transcript_grows() {
     assert_eq!(home.line(&event), "ctx 47% ×2");
 }
 
+/// Claude Code starts the transcript of a branched session with the last
+/// compaction of the one it came from and leaves out those before it.
+#[test]
+fn branch_keeps_the_count_of_the_session_it_came_from() {
+    let home = Home::new();
+    let text = compaction("1") + &compaction("2");
+    let (_, origin) = transcript(&home, "a.jsonl", &text);
+    assert_eq!(home.line(&origin), "ctx 47% ×2");
+    let (path, branch) = transcript(&home, "b.jsonl", &compaction("2"));
+    assert_eq!(home.line(&branch), "ctx 47% ×2");
+    append(&path, &compaction("3"));
+    assert_eq!(home.line(&branch), "ctx 47% ×3");
+    // what the branch adds is its own
+    assert_eq!(home.line(&origin), "ctx 47% ×2");
+    // a branch of the branch
+    let (_, second) = transcript(&home, "c.jsonl", &compaction("3"));
+    assert_eq!(home.line(&second), "ctx 47% ×3");
+    // a session that shares no compaction with another counts only its own
+    let (_, other) = transcript(&home, "d.jsonl", &compaction("9"));
+    assert_eq!(home.line(&other), "ctx 47% ×1");
+}
+
 #[test]
 fn only_the_new_part_of_a_transcript_is_read() {
     let home = Home::new();
