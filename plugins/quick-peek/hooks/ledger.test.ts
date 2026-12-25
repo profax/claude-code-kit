@@ -8,7 +8,6 @@ type Lines = { first: number; last: number; of: number } | null
 /** A ledger of a running session on a screen `screenRows` tall: each row noted is a new one. */
 function ledger (screenRows = 40) {
   const noted = new Ledger()
-  noted.isBatching = false
   noted.screenRows = screenRows
   return noted
 }

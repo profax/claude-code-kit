@@ -454,8 +454,8 @@ export const register: Register = (on) => {
     return result
   })
 
+  // The rows noted by now are the new session's: the engine draws a resumed session before it starts.
   on('session.start', async ($, e, next) => {
-    forget()
     forgetSystem()
     const result = await next(e)
     forgetPlans()
@@ -464,13 +464,6 @@ export const register: Register = (on) => {
     if (e.isInteractive) void checkConflicts($)
     return result
   })
-
-  // Prompts drawn after the first one is sent are drawn by the engine in their place.
-  on('prompt.submit', async ($, e, next) => {
-    const result = await next(e)
-    ledger.isBatching = false
-    return result
-  }).catch(($, e, next) => next(e))
 
   on('ui.message', async ($, e, next) => {
     const result = await next(e)
