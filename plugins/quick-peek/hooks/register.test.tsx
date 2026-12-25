@@ -479,7 +479,7 @@ test('each path carries a card the terminal reveals over it', async ($, on) => {
 })
 
 type Shown = { first: number; last: number; of: number }
-const shownAt = ($: Engine, requestId: string, text: string, onScreen: Shown, viewport = SCREEN) =>
+const shownAt = ($: Engine, requestId: string, text: string, onScreen: Shown | undefined, viewport = SCREEN) =>
   $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true, onScreen }, viewport })
 /**
  * The card's rows from its path's row (negative above it), title and lines of code; a card set
@@ -604,6 +604,27 @@ test('rows that left the screen unannounced, on a jump to the top or in the ctrl
   const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
   await w.clock.advance(1000)
   expect(await cardRows(ui)).toEqual({ top: -8, bottom: 0, lines: 7 })
+})
+
+test('in a resumed session a card under the transcript clears its last reply, prompts between them counted', async ($, on) => {
+  // Seen in Claude Code 2.1.325 and 2.1.358: a resumed session is drawn whole and in order, then the
+  // prompts and the last replies again, now with their place on screen, then the session starts, and
+  // only then is the first reply drawn again. The card's title lay over the last reply.
+  world(on)
+  const promptAt = (requestId: string, text: string, onScreen?: Shown) =>
+    $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'unclassified' }, isExpanded: false, onScreen }, viewport: SCREEN })
+  const replyTo = (text: string, onScreen: Shown) => ({ text, isFirstOfReply: true, onScreen })
+  const prompts = [await promptAt('m-1', 'Una pregunta')]
+  const first = await shownAt($, 'a-1', 'Mira src/app.ts', undefined)
+  prompts.push(await promptAt('m-2', 'Otra pregunta'))
+  const last = await shownAt($, 'a-2', 'Nada que ver aquí', undefined)
+  const place = { first: 0, last: 1, of: 2 }
+  for (const [i, prompt] of prompts.entries()) await prompt.redraw({ text: ['Una pregunta', 'Otra pregunta'][i]!, origin: { kind: 'unclassified' }, isExpanded: false, onScreen: place })
+  await last.redraw(replyTo('Nada que ver aquí', { first: 0, last: 3, of: 4 }))
+  await startSession($)
+  await first.redraw(replyTo('Mira src/app.ts', place))
+  // Under the second prompt's 2 lines and the last reply's 4.
+  expect(await cardRows(first)).toEqual({ top: 7, bottom: 15, lines: 7 })
 })
 
 test('after a /clear the rows that filled the screen are gone, and the card opens under the path', async ($, on) => {
