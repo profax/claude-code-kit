@@ -34,7 +34,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 
 /**
  * Everything beneath the plugin: the session (its folder lost when `cwdError` is given), the files that
- * are there, the programs it runs (those in `failing` exit 1), the size in `pixels` of every picture
+ * are there, the programs it runs (those in `failing` exit 1, and `uname` gives no answer), the size in `pixels` of every picture
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
  * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
  */
@@ -61,6 +61,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     // `uname` only tells the plugin which system it is on; Windows has none.
     if (e.argv[0] === 'uname') {
       if (isWindows) return { deny: 'ENOENT: uname' }
+      if (failing.includes('uname')) return { deny: 'uname: no answer within 30000 ms' }
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'tmux') return { value: { exitCode: tmux === undefined ? 127 : 0, stdout: `${tmux ?? ''}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -78,7 +79,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   on('fs.stat', ($, e) => {
     const path = asked(e.path)
     if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
-    const kind = there[path]
+    const kind = platform === 'macos' && path === '/System/Library/CoreServices' ? 'dir' : there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
     return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
   })
@@ -468,6 +469,18 @@ test('on macOS a click selects the path in Finder; an alt-click opens it', async
   expect(w.runs).toContainEqual(['open', VIDEO])
   // A stock Mac has neither program.
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send')).toEqual([])
+})
+
+test('on a Mac too busy to answer `uname` a click still selects the path in Finder', async ($, on) => {
+  // Taken for Linux, a Mac was asked for `dbus-send` and `xdg-open`, which it lacks, and no click did
+  // anything until the session ended.
+  const w = world(on, { platform: 'macos', failing: ['uname'] })
+  await startSession($)
+  const ui = await reply($, `Listo: ${VIDEO}`)
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await w.clock.settle()
+  expect(w.runs).toEqual([['open', '-R', VIDEO]])
 })
 
 test('each path carries a card the terminal reveals over it', async ($, on) => {
