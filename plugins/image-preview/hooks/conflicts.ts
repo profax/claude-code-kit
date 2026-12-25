@@ -44,7 +44,7 @@ export async function checkConflicts ($: Engine) {
   const kept: unknown[] = await $.store.get(KEPT).then(value => (Array.isArray(value) ? (value as unknown[]) : []), () => [])
   for (const other of others) {
     if (kept.includes(other.id)) continue
-    const answer = await $.ui.ask(`${other.id} is installed too. Claude Code loads one plugin named ${name}, so the two get in each other's way. Keep only the copy from ${KIT}?`, { header: name, options: [REMOVE, KEEP] }).catch(() => undefined)
+    const answer = await $.ui.ask(`${other.id} is installed too. Claude Code loads one plugin named ${name}, so the two get in each other's way. Keep only the copy from ${KIT}?`, { header: 'Plugins', options: [REMOVE, KEEP] }).catch(() => undefined)
     if (answer === KEEP) {
       kept.push(other.id)
       await $.store.set(KEPT, kept).catch(() => undefined)
