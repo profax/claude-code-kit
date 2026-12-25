@@ -45,10 +45,14 @@ ImageMagick.
 Then run `/tui fullscreen` once: Claude Code gets the mouse pointer from the
 terminal only in its fullscreen interface, and it keeps that setting.
 
-Claude Code loads one plugin by a name. If another plugin named
-`image-preview` or `quick-peek` is installed from another marketplace, the
-plugin asks once whether to keep only this kit's copy. Remove the other
-uninstalls it; Keep both is remembered and not asked again.
+Of the plugins that share a name, Claude Code loads one: the one listed first
+under `enabledPlugins` in its `settings.json`, usually the one you installed
+first. So if you already have an `image-preview` or `quick-peek` from another
+marketplace, this kit's plugin of that name most likely won't load. Remove the
+other with `claude plugin uninstall <name>@<marketplace>` (`claude plugin list`
+shows where it came from) and restart Claude Code. If this kit's plugin is the
+one that loads, it asks once what to do with the other: "Remove the other"
+uninstalls it, "Keep both" leaves it, and you won't be asked again.
 
 In tmux 3.7b hovering works with tmux's default settings. If it does nothing
 in your tmux, try adding `set -g mouse on` to `~/.tmux.conf` and running

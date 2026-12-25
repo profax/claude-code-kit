@@ -1147,15 +1147,19 @@ test('another plugin of the same name is named to the user, and goes on their ye
   forgetConflicts()
   mock.store(on)
   const asked: string[] = []
+  const headers: string[] = []
   on('tool.call', ($, e, next) => {
     if (e.tool !== 'AskUserQuestion') return next(e)
-    const { questions } = e as unknown as { questions: { question: string }[] }
+    const { questions } = e as unknown as { questions: { question: string; header: string }[] }
     asked.push(questions[0]!.question)
+    headers.push(questions[0]!.header)
     return { result: { questions, answers: { [questions[0]!.question]: 'Remove the other' } } }
   })
   await startSession($)
   await w.clock.settle()
   expect(asked).toHaveLength(1)
   expect(asked[0]).toContain('image-preview@better-claude')
+  // Whole: Claude Code cuts a header at 12 characters, and the plugin's name read "image-previe".
+  expect(headers).toEqual(['Plugins'])
   expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'image-preview@better-claude', '--scope', 'project'])
 })
