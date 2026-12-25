@@ -206,18 +206,27 @@ if the file exists. Hover it for a card with the name, the size and how long
 ago it changed. For code and text the card also shows the first lines, or the
 lines around the one the path names. Files that usually hold secrets, such
 as `.env` and `.npmrc`, show no lines, while samples such as `.env.example`
-do. In Ghostty and kitty the card of a picture shows the picture itself; on
+do.
+
+In Ghostty and kitty the card of a picture shows the picture itself; on
 macOS it is read with `sips`, on Linux with ImageMagick. A PDF shows its first
 page, read with `sips` on macOS and with `pdftoppm` from Poppler on Linux;
-without it the card has no page. An HTML page shows as it looks, not as code:
-on macOS Quick Look draws it, without its scripts, and on Linux an installed
-Chrome or Chromium does. Neither lets the page reach the network. Without a
-browser, or when the path names a line, as in `page.html:42`, the card shows
-the page's code. A card with a picture is as wide as the
-picture, so over a narrow one the name is cut short and the age left out. On Windows and under WSL a
-window by the pointer shows the picture instead, as in
-[image-preview](#image-preview), and Edge draws the HTML page; PDFs have no
-page there, and over SSH there is no window. Click to show the file in Finder, Explorer or your Linux file manager.
+without `pdftoppm` the card has no page. A card with a picture is as wide as
+the picture, so over a narrow one the name is cut short and the age left out.
+
+In the same terminals an HTML page shows as a picture, drawn with no network
+access: anything it loads from the web is missing. On macOS Quick Look draws
+it and doesn't run scripts, so a page built by a script comes out empty. On
+Linux it takes Chrome or Chromium, which do run them. The card shows the
+page's code until the picture is ready, when there is nothing to draw it with,
+and when the path names a line, as in `page.html:42`.
+
+On Windows and under WSL the picture opens in a window by the pointer, as in
+[image-preview](#image-preview), and Edge draws HTML pages. PDFs get no
+preview there, and over SSH no window opens. In any other terminal the card
+has no pictures, and an HTML page shows its code.
+
+Click a path to show the file in Finder, Explorer or your Linux file manager.
 Alt-click opens it in its default program. A program or a script, such as an
 `.exe`, a `.command` or a file with no extension, isn't run: Alt-click shows
 it in its folder.
