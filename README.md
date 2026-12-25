@@ -288,7 +288,7 @@ limits of any subscription login on the machine.
   writes resized copies next to them, in the session's temp folder. It runs
   ImageMagick, `sips` or PowerShell to read an image, and the system viewer
   when you click. On Windows and under WSL it also keeps the window's helper,
-  `image-preview-popup-1.dll`, in the Windows temp folder.
+  `image-preview-popup-2.dll`, in the Windows temp folder.
 - `quick-peek` reads the size, the date and the lines its card shows of the
   files a reply names, except the lines of files that hold secrets. In
   Ghostty and kitty it runs `sips`, ImageMagick or `pdftoppm` to write a
