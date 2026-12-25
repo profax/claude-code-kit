@@ -1,9 +1,11 @@
 // The paths in a reply become links: under the pointer the terminal shows a card by the path (name,
-// size, age, and for code its first lines), a click shows the path in the file manager, and with
-// Alt opens it, unless it is a program or a script; a `file:` address the other way round. Terminal only. Based on quick-peek from
+// size, age, and for code its first lines), and a click shows a project's file beside the transcript, with
+// Alt in the file manager. Any other path a click shows in the file manager, and with Alt opens,
+// unless it is a program or a script; a `file:` address the other way round. Terminal only. Based on quick-peek from
 // better-claude (MIT, ../LICENSE).
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
+import { addressOf, forgetRoom, hasRoom } from './beside'
 import { isRunnable } from './code'
 import { checkConflicts } from './conflicts'
 import { widthOf, wrap } from './markdown'
@@ -60,6 +62,7 @@ function logOnce ($: Engine, text: string) {
 }
 
 function forget () {
+  forgetRoom()
   ledger.clear()
   linked.clear()
   scopes.clear()
@@ -87,12 +90,13 @@ function shortened (name: string, room: number) {
  * A card's title. Over a picture `columns` wide it is no wider than the picture, so the card has no
  * empty side: it drops what a click does, then the file's age, then the middle of a long name.
  */
-function titleOf (target: Target, columns = Infinity) {
+function titleOf (target: Target, isBeside: boolean, columns = Infinity) {
   const name = nameOf(target.path) || target.path
   const what = target.stat.kind === 'dir' ? 'folder' : sizeOf(target.stat.size)
   const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
   const age = ago(target.stat.mtimeMs)
-  const fitting = [titled(name, what, age, 'click: show in file manager'), titled(name, what, age)].find(title => widthOf(title) <= columns)
+  const clicks = isBeside ? ['click: open beside, Alt-click: show in file manager', 'click: open beside'] : ['click: show in file manager']
+  const fitting = [...clicks.map(click => titled(name, what, age, click)), titled(name, what, age)].find(title => widthOf(title) <= columns)
   if (fitting !== undefined) return fitting
   const short = titled(name, what)
   const room = Math.max(columns, MIN_TITLE_COLUMNS)
@@ -173,10 +177,11 @@ function copiesIn (ui: Ui, rowId: string) {
 
 /**
  * The count of a reply's lines as it is drawn: the line being drawn, at the least; the base64 of the
- * pictures on its cards; whether the engine has drawn Markdown of unknown height before it; where a link's card goes; and every link
+ * pictures on its cards; whether the engine has drawn Markdown of unknown height before it; whether
+ * Claude Code has room to show a file beside the transcript; where a link's card goes; and every link
  * in order.
  */
-type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
+type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean; hasRoom: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
 /**
  * A card as a row drawn after its path draws it again: where it stands against the path's line
  * (`top`, `rows`) or under the transcript (`under` lines below the reply's foot), its column from
@@ -277,7 +282,8 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const isSent = layout.sent + (png?.length ?? 0) <= SENT_CHARACTERS
           const picture = cells && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...cells } : undefined
           if (picture) layout.sent += png?.length ?? 0
-          const title = titleOf(target, picture?.columns)
+          const isBeside = layout.hasRoom && target.isViewed === true && target.window === undefined
+          const title = titleOf(target, isBeside, picture?.columns)
           const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
           const scope = scopeOf(layout.requestId, run.link, part)
@@ -288,7 +294,9 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           layout.cards.push(drawn)
           return (
             <Box key={`card:${run.link}:${part}`} hover={{ scope }}>
-              <Client key={`path:${run.link}:${part}`} module="./link.tsx" props={props} />
+              {isBeside
+                ? <Text color="permission" underline bold={bold} italic={italic} strikethrough={strike}><Link href={addressOf(target.path, target.line)}>{run.text}</Link></Text>
+                : <Client key={`path:${run.link}:${part}`} module="./link.tsx" props={props} />}
             </Box>
           )
         })}
@@ -382,10 +390,11 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
 function draw (ui: Ui, e: Message, plan: Plan) {
-  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const isRoomy = hasRoom(e.viewport?.columns ?? 80)
+  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {

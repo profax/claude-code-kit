@@ -6,10 +6,12 @@ later the card shows a picture, the first page of a PDF, or an HTML page as a
 picture; tmux [needs two settings](../../README.md#image-preview) for that. On
 Windows and under WSL, pictures and HTML pages open in a window by the pointer.
 
-Click a path to show the file in the file manager, Alt-click to open it. A
-`file://` address works the other way round: click opens it. Programs and
-scripts are shown in their folder instead, and files that hold secrets, such
-as `.env`, show no lines.
+Click a text file or a picture in your project to open it beside the
+conversation, Alt-click to show it in the file manager. That takes Claude Code
+2.1.335 or later, Git and a terminal at least 110 columns wide. Click any other
+path to show it in the file manager, Alt-click to open it. A `file://` address
+works the other way round: click opens it. Programs and scripts are never run,
+and files that hold secrets, such as `.env`, show no lines.
 
 ```
 /plugin install quick-peek --marketplace profax/claude-code-kit

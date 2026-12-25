@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
+import { addressOf, forgetRoom, hasRoom } from './beside'
 import { excerptOf, isText } from './code'
 import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
@@ -35,9 +36,9 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * Everything beneath the plugin: the session (its folder lost when `cwdError` is given), the files that
  * are there, the programs it runs (those in `failing` exit 1), the size in `pixels` of every picture
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
- * whose first run the engine cuts off, what the engine draws, and the lines the plugin logs.
+ * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [] }: { cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true }: { version?: string; isRepo?: boolean; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -52,6 +53,8 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   on('session.cwd', () => (cwdError !== undefined ? { deny: cwdError } : { value: cwd ?? root }))
   on('session.id', () => ({ value: 's-1' }))
   on('session.root', () => ({ value: root }))
+  on('session.version', () => ({ value: { version, base: version } }))
+  on('session.repo', () => ({ value: isRepo ? { root, remote: null, internal: false, name: null } : null }))
   const cut = new Set(cutOff)
   on('process.run', ($, e) => {
     if (cut.delete(e.argv[0]!)) return { deny: `$.process.run(${e.argv[0]}) aborted` }
@@ -1037,4 +1040,59 @@ test('under WSL a click selects the path in Windows\' Explorer, named the way Wi
   await w.clock.settle()
   expect(w.runs).toContainEqual(['explorer.exe', windows])
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send')).toEqual([])
+})
+
+const WIDE = { columns: 150, rows: 40, isFullscreen: true }
+const addressesIn = async (ui: Awaited<ReturnType<typeof reply>>) => (await ui.findAll({ type: 'Link' })).map(link => link.props.href)
+
+test('a file of the project is a link Claude Code opens beside the transcript, at the line named', async ($, on) => {
+  world(on, { version: '2.1.335' })
+  await startSession($)
+  const ui = await reply($, 'Look at src/app.ts:4 and `src/app.ts`', WIDE)
+  expect(await addressesIn(ui)).toEqual([`file://${SOURCE}#L4`, `file://${SOURCE}`])
+  expect(await ui.find({ key: 'path:0:0' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /app\.ts · .* · click: open beside, Alt-click: show in file manager/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).filter(text => text.props.underline === true)).toHaveLength(2)
+})
+
+test('a path the view would not open stays a link to the file manager', async ($, on) => {
+  world(on, { version: '2.1.358' })
+  await startSession($)
+  // Outside the project, a folder, a file without an extension, one that keeps secrets, one too large,
+  // and an address, written to be opened.
+  for (const path of [PAGE, FOLDER, BINARY, ENV, README, `file://${SOURCE}`]) {
+    const ui = await reply($, `See \`${path}\``, WIDE)
+    expect(await ui.find({ key: 'path:0:0' })).toBeDefined()
+    expect(await addressesIn(ui)).toEqual([])
+    await ui.unmount()
+  }
+})
+
+for (const [name, options, viewport] of [
+  ['in Claude Code 2.1.334', { version: '2.1.334' }, WIDE],
+  ['outside Git', { version: '2.1.358', isRepo: false }, WIDE],
+  ['in the terminal of VS Code', { version: '2.1.358', env: { TERM_PROGRAM: 'vscode' } }, WIDE],
+  ['in 109 columns', { version: '2.1.358' }, { ...WIDE, columns: 109 }]
+] as const) {
+  test(`${name} a click on a file of the project shows it in the file manager`, async ($, on) => {
+    world(on, options)
+    await startSession($)
+    const ui = await reply($, 'See src/app.ts', viewport)
+    expect(await ui.find({ key: 'path:0:0' })).toBeDefined()
+    expect(await addressesIn(ui)).toEqual([])
+  })
+}
+
+test('beside an open view the paths still open in it; in a terminal made that narrow by hand they do not', () => {
+  // The transcript's columns in a terminal of each width, before the view opens and beside it.
+  for (const [columns, beside] of [[110, 70], [111, 70], [120, 70], [135, 75], [150, 83], [180, 99], [220, 130]] as const) {
+    forgetRoom()
+    expect([hasRoom(columns), hasRoom(beside), hasRoom(60)]).toEqual([true, true, false])
+  }
+  forgetRoom()
+  expect(hasRoom(83)).toBe(false)
+})
+
+test('an address keeps a space and a hash of the name apart from the line', () => {
+  expect(addressOf('/project/a b#1.md', 7)).toBe('file:///project/a%20b%231.md#L7')
 })

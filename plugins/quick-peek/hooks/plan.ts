@@ -2,6 +2,7 @@
 // as links.
 import type { EngineInterface, FsStat } from 'claude-code'
 
+import { isViewed, viewedFolders } from './beside'
 import { excerptOf, isText } from './code'
 import type { Excerpt } from './code'
 import { blocks, inline, items, markerOf } from './markdown'
@@ -16,9 +17,10 @@ type Engine = EngineInterface
 
 /**
  * A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines
- * or picture, or the file `window` a window by the pointer shows; `isAddress`, written as a `file:` address.
+ * or picture, or the file `window` a window by the pointer shows; `isAddress`, written as a `file:`
+ * address; `isViewed`, Claude Code can show it beside the transcript.
  */
-export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; window?: string; isAddress?: boolean }
+export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; window?: string; isAddress?: boolean; isViewed?: boolean }
 export type DrawnItem = { marker: string; runs: Run[]; children: DrawnItem[]; gap: number }
 /**
  * A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. A
@@ -177,13 +179,20 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
       else delete last.measure
     } else parts.push(part)
   })
+  // A failure here is a call cut off with its drawing: the plan is kept out of the cache, to ask again.
+  let isWaiting = false
+  if (targets.length > 0) {
+    const folders = await viewedFolders($, cwd, root).catch(() => undefined)
+    if (folders === undefined) isWaiting = true
+    // An address is written to be opened in its program, not viewed.
+    else for (const target of targets) if (!target.isAddress && isViewed(target.path, target.stat, folders)) target.isViewed = true
+  }
   await Promise.all(targets.map(async target => {
     const code = await excerptAt($, target.path, target.stat, target.line)
     if (code) target.code = code
   }))
   // A picture still being written leaves the plan out of the cache: the reply is drawn again once
   // the picture is there.
-  let isWaiting = false
   // A page named with a line is wanted for that line.
   const isShown = (target: Target) => isPicture(target.path) || (isPage(target.path) && target.line === undefined)
   const showing = targets.some(isShown) ? await showingOf($) : 'none'

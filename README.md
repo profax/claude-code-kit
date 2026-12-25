@@ -243,16 +243,32 @@ On Windows and under WSL the picture opens in a window by the pointer, as in
 preview there, and over SSH no window opens. In any other terminal the card
 has no pictures, and an HTML page shows its code.
 
-Click a path to show the file in Finder, Explorer or your Linux file manager.
-Alt-click opens it in its default program. A program or a script, such as an
-`.exe`, a `.command` or a file with no extension, isn't run: Alt-click shows
-it in its folder.
+What a click does depends on the path:
+
+| Path | Click | Alt-click |
+| --- | --- | --- |
+| File in your project | opens beside the conversation, at the line the path names | shows in the file manager |
+| Any other file or folder | shows in the file manager | opens in its default program |
+| `file://` address | opens in its default program | shows in the file manager |
+
+The file manager is Finder, Explorer or the one your Linux desktop uses.
+
+Claude Code itself shows the file beside the conversation, from version
+2.1.335 on, in a project under Git. The terminal must be at least 110 columns
+wide, and VS Code's own terminal doesn't work for this. The file must be in the
+project folder: code or text of a common type up to 1 MB, or a PNG, JPEG or
+GIF picture. A project file that doesn't meet these conditions works like any
+other file, and so does one that holds secrets, such as `.env`. On Windows
+without WSL no file opens beside the conversation, and under WSL pictures and
+HTML pages that have a window by the pointer don't either.
+
+A program or a script, such as an `.exe`, a `.command` or a file with no
+extension, is never run: where a click would open it in its default program,
+it is shown in its folder.
 
 A `file://` address to a file that exists is a link too, written bare, in
-angle brackets or under link text. It is written to be opened, so it works
-the other way round: a click opens the file, such as a page in your browser,
-and Alt-click shows it in its folder. Web addresses stay links, as Claude
-Code draws them.
+angle brackets or under link text. A click on one opens the file, such as a
+page in your browser. Web addresses stay links, as Claude Code draws them.
 
 ## quotaline
 
@@ -332,7 +348,9 @@ limits of any subscription login on the machine.
   with `image-preview`, and Edge to write an HTML page as a PNG there. On a
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager instead.
-  A `file://` address works the other way round.
+  A `file://` address works the other way round. For a file that opens
+  beside the conversation the plugin runs nothing: Claude Code reads the file
+  and answers both clicks.
 - Each plugin runs `claude plugin list --json` once when Claude Code starts,
   to find another plugin of its name, and `claude plugin uninstall` for it
   only when you choose Remove the other. Keep both is saved in the plugin's
