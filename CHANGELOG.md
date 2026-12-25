@@ -10,6 +10,8 @@ and both plugins.
   an installed Chrome or Chromium, and the page can't reach the network.
 - **quick-peek**: on Windows and under WSL, a window by the pointer shows the
   picture a path names, and an HTML page as Edge draws it.
+- **quick-peek**: with two sessions open, a card no longer shows the other
+  session's picture.
 
 ## 0.1.16 (2026-12-25)
 

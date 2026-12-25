@@ -96,15 +96,16 @@ export function showingOf ($: Engine) {
 }
 
 /**
- * `<CLAUDE_CODE_TMPDIR or /tmp>/claude-<uid>/quick-peek`, made once; on Windows
- * `<CLAUDE_CODE_TMPDIR or %TEMP%>\\claude\\quick-peek`, which the program that writes there makes.
+ * `<CLAUDE_CODE_TMPDIR or /tmp>/claude-<uid>/quick-peek/<session>`, made once; on Windows
+ * `<CLAUDE_CODE_TMPDIR or %TEMP%>\claude\quick-peek\<session>`, which the program that writes there
+ * makes. Each session has a folder of its own, since each numbers its pictures from 1.
  */
 function folderOf ($: Engine) {
   return (folder ??= (async () => {
-    const named = await $.env.get('CLAUDE_CODE_TMPDIR')
-    if ((await systemOf($)) === 'windows') return `${(named || (await $.env.get('TEMP')) || '').replace(/[\\/]+$/, '')}\\claude\\quick-peek`
+    const [named, session] = await Promise.all([$.env.get('CLAUDE_CODE_TMPDIR'), $.session.id()])
+    if ((await systemOf($)) === 'windows') return `${(named || (await $.env.get('TEMP')) || '').replace(/[\\/]+$/, '')}\\claude\\quick-peek\\${session}`
     const uid = (await $.process.run(['id', '-u'])).stdout.trim()
-    const path = `${(named || '/tmp').replace(/\/+$/, '')}/claude-${uid}/quick-peek`
+    const path = `${(named || '/tmp').replace(/\/+$/, '')}/claude-${uid}/quick-peek/${session}`
     if ((await $.process.run(['mkdir', '-p', path])).exitCode !== 0) throw new Error(`can't create ${path}`)
     return path
   })())
