@@ -3,7 +3,7 @@
 Paths in Claude's replies become underlined links. Hover one for a card with
 the file's size, age and first lines. In Ghostty, kitty and iTerm2 3.5 or
 later the card shows a picture, the first page of a PDF, or an HTML page as a
-picture; tmux [needs two settings](https://github.com/profax/claude-code-kit#image-preview) for that. On
+picture; tmux [needs two settings](../../README.md#image-preview) for that. On
 Windows and under WSL, pictures and HTML pages open in a window by the pointer.
 
 Click a path to show the file in the file manager, Alt-click to open it. A
