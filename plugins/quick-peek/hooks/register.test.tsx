@@ -335,6 +335,16 @@ test('the parts of a path are underlined together while the pointer is on any of
   expect(first.props.underline).not.toBe(true)
 })
 
+test('a reply with a link keeps the blank row the engine draws above each block of a reply', async ($, on) => {
+  world(on)
+  await startSession($)
+  for (const isFirstOfReply of [true, false]) {
+    const ui = await $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'AssistantMessage', requestId: `a-${isFirstOfReply}`, props: { text: `Listo: ${VIDEO}`, isFirstOfReply }, viewport: SCREEN })
+    expect(await ui.drawn()).toMatchObject({ props: { flexDirection: 'row', marginTop: 1 } })
+    await ui.unmount()
+  }
+})
+
 test('a file address names its path: percent-encoded or not, and on Windows from its drive; on another host it names none', () => {
   const found = (text: string) => pathsIn(text).map(({ start, end, target, isAddress }) => [text.slice(start, end), target, isAddress === true])
   expect(found('Abre file:///Users/ana/videos/borrador.mp4. Y file:///Users/ana/my%20doc.pdf')).toEqual([
