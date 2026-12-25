@@ -3,7 +3,7 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
-## 0.1.17 (unreleased)
+## 0.1.17 (2026-12-25)
 
 - **quick-peek**: in Ghostty and kitty, the card of an HTML page shows the
   page as it looks instead of its code. On macOS Quick Look draws it, on Linux
