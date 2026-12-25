@@ -24,6 +24,8 @@ type Message = Extract<Transcript, { component: 'AssistantMessage' }>
 
 const BULLET = '●'
 const BULLET_COLUMNS = 2
+// The engine draws each block of a reply under a blank row, a part of the block's own lines.
+const REPLY_MARGIN = 1
 const CARD_COLUMNS = 100
 // The most rows a picture takes on a card, and the fewest it is shown in.
 const PICTURE_ROWS = 24
@@ -341,7 +343,7 @@ function drawWith (ui: Ui, e: Message, plan: Plan, layout: Layout) {
     return { top, cards: layout.cards.slice(before), element: <Box flexDirection="column" marginTop={marginTop}>{rows}</Box> }
   })
   return (
-    <Box flexDirection="row">
+    <Box flexDirection="row" marginTop={REPLY_MARGIN}>
       <Box minWidth={BULLET_COLUMNS} flexShrink={0}>{e.props.isFirstOfReply && <Text color="text">{BULLET}</Text>}</Box>
       <Box flexDirection="column" width={width}>{withCards(ui, drawn)}</Box>
     </Box>
@@ -370,10 +372,10 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
 function draw (ui: Ui, e: Message, plan: Plan) {
-  const counted: Layout = { requestId: e.requestId, row: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, isUnknown: false, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: 0, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, isUnknown: false, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {

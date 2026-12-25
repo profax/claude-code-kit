@@ -499,12 +499,12 @@ test('the first reply at the top of the screen opens its card under the path, ne
   expect(await cardRows(ui)).toEqual({ top: 3, bottom: 11, lines: 7 })
 })
 
-test('a card with room on neither side keeps its title under the path, off the logo', async ($, on) => {
+test('a card with room on neither side keeps its title on the reply\'s blank row, off the logo', async ($, on) => {
   world(on)
   await startSession($)
-  // A reply's one line under the logo of a screen 14 rows tall: the logo above, the prompt box below.
-  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 }, { ...SCREEN, rows: 14 })
-  expect(await cardRows(ui)).toMatchObject({ top: 1, lines: 0 })
+  // A reply's blank row and its one line under the logo of a screen 14 rows tall: the logo above, the prompt box below.
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 1, of: 2 }, { ...SCREEN, rows: 14 })
+  expect(await cardRows(ui)).toMatchObject({ top: -1, lines: 0 })
 })
 
 test('the last reply on a full screen keeps its card over the path, whole', async ($, on) => {
@@ -584,10 +584,10 @@ test('as the rows above scroll away, a card that no longer fits over its path is
   world(on)
   await startSession($)
   const above = await shownAt($, 'a-0', 'Nada que ver aquí', { first: 0, last: 9, of: 10 })
-  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 1, of: 2 })
   expect(await cardRows(ui)).toEqual({ top: -8, bottom: 0, lines: 7 })
   await above.redraw({ text: 'Nada que ver aquí', isFirstOfReply: true, onScreen: { first: 7, last: 9, of: 10 } })
-  expect(await cardRows(ui)).toEqual({ top: -3, bottom: 0, lines: 2 })
+  expect(await cardRows(ui)).toEqual({ top: -4, bottom: 0, lines: 3 })
 })
 
 test('rows that left the screen unannounced, on a jump to the top or in the ctrl+o view, take no room from a card', async ($, on) => {
@@ -836,7 +836,7 @@ test('a picture that fits on the reply\'s own lines smaller stays on them, and n
   await startSession($)
   await shownAt($, 'a-0', 'Nada que ver aquí', { first: 7, last: 9, of: 10 })
   const text = [`Saved: ${PHOTO}`, ...Array.from({ length: 10 }, () => 'Nada más.')].join('\n\n')
-  const ui = await shownAt($, 'a-1', text, { first: 0, last: 20, of: 21 })
+  const ui = await shownAt($, 'a-1', text, { first: 0, last: 21, of: 22 })
   // Seven lines of the hook's, then the last row.
   const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 1, of: 2 })
   await w.clock.settle()
@@ -850,9 +850,9 @@ test('a card does not reach under its reply while the rows the plugin knows of d
   world(on)
   await startSession($)
   await shownAt($, 'a-0', 'Nada que ver aquí', { first: 7, last: 9, of: 10 })
-  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 1, of: 2 })
   const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 21, of: 22 })
-  expect(await cardRows(ui)).toEqual({ top: -3, bottom: 0, lines: 2 })
+  expect(await cardRows(ui)).toEqual({ top: -4, bottom: 0, lines: 3 })
   expect((await below.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute')).toEqual([])
 })
 
