@@ -1,8 +1,8 @@
 # quick-peek
 
-Paths in Claude's replies become links. Hover one for a card with the file's
-size, age and first lines. In Ghostty and kitty the card shows a picture, the
-first page of a PDF, or an HTML page as a picture. On Windows and
+Paths in Claude's replies become underlined links. Hover one for a card with
+the file's size, age and first lines. In Ghostty and kitty the card shows a
+picture, the first page of a PDF, or an HTML page as a picture. On Windows and
 under WSL, pictures and HTML pages open in a window by the pointer.
 
 Click a path to show the file in the file manager, Alt-click to open it. A

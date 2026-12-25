@@ -1,17 +1,16 @@
-// A part of a path in a reply: underlined with the path's other parts while the pointer is on any
-// of them, and on a click it tells the hooks module to show the path in the file manager (with Alt,
-// to open it; the other way round for a `file:` address). The underline and the card by the path
-// are the terminal's own doing, with no hook involved. Where a window shows the file's picture, it
-// also tells when the pointer comes and goes.
+// A part of a path in a reply: always underlined, since the engine draws every code span in the same
+// color and only the line tells a link from a command. On a click it tells the hooks module to show
+// the path in the file manager (with Alt, to open it; the other way round for a `file:` address).
+// The card by the path is the terminal's own doing, with no hook involved. Where a window shows the
+// file's picture, it also tells when the pointer comes and goes.
 import type { ClientModule } from 'claude-code'
 
 const REPEAT_MS = 50
 
 /**
- * The part of the path, the whole path and the line it names, the hover group of the path's parts,
- * and the style of the text around it.
+ * The part of the path, the whole path and the line it names, and the style of the text around it.
  */
-type Props = { label: string; path: string; line?: number; isAddress?: boolean; isWindowed?: boolean; scope: string; bold?: boolean; italic?: boolean; strike?: boolean }
+type Props = { label: string; path: string; line?: number; isAddress?: boolean; isWindowed?: boolean; bold?: boolean; italic?: boolean; strike?: boolean }
 
 const Link: ClientModule<Props, { isPressed?: boolean; isOver?: boolean }> = (props, surface) => {
   surface.onPointer(event => {
@@ -45,7 +44,7 @@ const Link: ClientModule<Props, { isPressed?: boolean; isOver?: boolean }> = (pr
   })
   const { Text } = surface.elements
   return (
-    <Text color="permission" bold={props.bold} italic={props.italic} strikethrough={props.strike} hover={{ scope: props.scope, underline: true }}>
+    <Text color="permission" underline bold={props.bold} italic={props.italic} strikethrough={props.strike}>
       {props.label}
     </Text>
   )

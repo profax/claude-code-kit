@@ -321,18 +321,14 @@ test('a path a row cannot hold is drawn in parts, each its own link', async ($, 
   expect(await ui.find({ key: 'path:0:1' })).toMatchObject({ props: { props: { label: 'videos/borrador.mp4', path: VIDEO } } })
 })
 
-test('the parts of a path are underlined together while the pointer is on any of them', async ($, on) => {
+test('every part of a path is underlined with no pointer on it, and a command in a code span is not', async ($, on) => {
   world(on)
   await startSession($)
-  const ui = await reply($, `Listo: ${VIDEO}`, { ...SCREEN, columns: 22 })
-  type Drawn = { type: string; props: { underline?: boolean }; hover?: { scope?: string } }
-  const first = (await ui.drawn({ in: 'path:0:0' })) as Drawn
-  const second = (await ui.drawn({ in: 'path:0:1' })) as Drawn
-  expect(first).toMatchObject({ type: 'Text', hover: { underline: true } })
-  expect(first.hover?.scope).toBeDefined()
-  expect(first.hover).toEqual(second.hover)
-  // Neither is underlined of its own accord.
-  expect(first.props.underline).not.toBe(true)
+  const ui = await reply($, `Listo: ${VIDEO} \`npm test\``, { ...SCREEN, columns: 22 })
+  for (const part of ['path:0:0', 'path:0:1']) expect(await ui.drawn({ in: part })).toMatchObject({ type: 'Text', props: { underline: true } })
+  const command = (await ui.find({ type: 'Text', text: /npm test/ })) as { props: { underline?: boolean } } | undefined
+  expect(command).toBeDefined()
+  expect(command!.props.underline).not.toBe(true)
 })
 
 test('a reply with a link keeps the blank row the engine draws above each block of a reply', async ($, on) => {

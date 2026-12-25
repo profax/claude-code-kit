@@ -199,7 +199,7 @@ function numbered ({ Box, Code, Text }: Ui, source: string, first: number, width
   )
 }
 
-/** The hover group of one part of one link of a reply, or with `part` -1 of all its parts. */
+/** The hover group of one part of one link of a reply. */
 function scopeOf (requestId: string, link: number, part: number) {
   const key = `${requestId}:${link}:${part}`
   let scope = scopes.get(key)
@@ -253,7 +253,7 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           parts.set(run.link, part + 1)
           const target = targets[run.link]!
           if (target.window !== undefined) windows.set(target.path, target.window)
-          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), ...(target.window !== undefined && { isWindowed: true }), scope: scopeOf(layout.requestId, run.link, -1), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
+          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), ...(target.window !== undefined && { isWindowed: true }), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
           // The terminal opens the card itself while the pointer is on the path, moved left far
           // enough to end inside the reply. A card that does not fit the screen it shifts whole,
           // onto the path itself: so `placeOf` picks where the card goes.
