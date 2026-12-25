@@ -14,7 +14,7 @@ const SINCE = [2, 1, 335]
 const MIN_COLUMNS = 110
 // The view refuses a text file of 2 MB and shows one of 780 KB.
 const TEXT_BYTES = 1024 * 1024
-const PICTURES = /\.(?:png|jpe?g|gif)$/i
+const PICTURES = /\.(?:png|jpe?g|gif|webp)$/i
 
 function isSince (version: string) {
   const found = version.split(/[.-]/).slice(0, 3).map(Number)

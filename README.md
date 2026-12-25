@@ -256,8 +256,8 @@ The file manager is Finder, Explorer or the one your Linux desktop uses.
 Claude Code itself shows the file beside the conversation, from version
 2.1.335 on, in a project under Git. The terminal must be at least 110 columns
 wide, and VS Code's own terminal doesn't work for this. The file must be in the
-project folder: code or text of a common type up to 1 MB, or a PNG, JPEG or
-GIF picture. A project file that doesn't meet these conditions works like any
+project folder: code or text of a common type up to 1 MB, or a PNG, JPEG,
+GIF or WebP picture. A project file that doesn't meet these conditions works like any
 other file, and so does one that holds secrets, such as `.env`. On Windows
 without WSL no file opens beside the conversation, and under WSL pictures and
 HTML pages that have a window by the pointer don't either.
