@@ -350,6 +350,15 @@ test('a reply with a link keeps the blank row the engine draws above each block 
   }
 })
 
+for (const [platform, sign] of [['macos', '⏺'], ['linux', '●'], ['wsl', '●']] as const) {
+  test(`a reply with a link starts with the sign the engine puts before a reply on ${platform}`, async ($, on) => {
+    world(on, { platform })
+    await startSession($)
+    const ui = await reply($, 'Mira src/app.ts')
+    expect(await ui.find({ type: 'Text', text: sign })).toBeDefined()
+  })
+}
+
 test('a file address names its path: percent-encoded or not, and on Windows from its drive; on another host it names none', () => {
   const found = (text: string) => pathsIn(text).map(({ start, end, target, isAddress }) => [text.slice(start, end), target, isAddress === true])
   expect(found('Abre file:///Users/ana/videos/borrador.mp4. Y file:///Users/ana/my%20doc.pdf')).toEqual([
