@@ -45,7 +45,29 @@ pub fn read(kept: &Value, event: &Value) -> Option<Value> {
         }
         line.clear();
     }
-    Some(json!({"read": read, "ids": ids}))
+    let mut all = before_branch(&kept["compactions"], &ids);
+    all.append(&mut ids);
+    Some(json!({"read": read, "ids": all}))
+}
+
+/// The compactions a branched session leaves out. Claude Code starts its
+/// transcript with the last compaction of the session it came from, under
+/// the same id, and drops the earlier ones. They are in the store when
+/// quotaline has shown that session; `ids` are those of the branch.
+fn before_branch(all: &Value, ids: &[Value]) -> Vec<Value> {
+    let Some(first) = ids.first() else {
+        return vec![];
+    };
+    all.as_object()
+        .into_iter()
+        .flat_map(serde_json::Map::values)
+        .filter_map(|other| {
+            let other = other["ids"].as_array()?;
+            Some(&other[..other.iter().position(|id| id == first)?])
+        })
+        .max_by_key(|before| before.len())
+        .map(<[Value]>::to_vec)
+        .unwrap_or_default()
 }
 
 /// The id of the compaction the transcript's line records, if it records
