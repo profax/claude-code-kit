@@ -3,7 +3,7 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
-## 0.1.16 (unreleased)
+## 0.1.16 (2026-12-25)
 
 - **quotaline** shows how many times the session's context has been
   compacted, next to its percentage, as in `ctx 47% ×2`. The mark turns
