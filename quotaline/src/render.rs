@@ -1,5 +1,6 @@
 //! Parts of the line, with ANSI colors. Yellow and red mark a number close
-//! to its limit and are used for nothing else.
+//! to its limit, or a context compacted unusually often, and are used for
+//! nothing else.
 
 use serde_json::{Value, json};
 
@@ -125,11 +126,24 @@ pub fn model(event: &Value) -> Option<String> {
 }
 
 /// Context fill: yellow from half (time to compact), red from three quarters
-/// (a new session is the better choice).
-pub fn context(event: &Value) -> Option<String> {
+/// (a new session is the better choice). After it, how many times the
+/// context has been compacted, once it has been.
+pub fn context(event: &Value, compactions: usize) -> Option<String> {
     let used = event["context_window"]["used_percentage"].as_f64()?;
-    Some(format!("{} {}", dim("ctx"), painted(used, 50, 75)))
+    let times = format!("×{compactions}");
+    let times = match compactions {
+        0 => String::new(),
+        COMPACTIONS_DANGER.. => format!(" \x1b[31m{times}\x1b[0m"),
+        COMPACTIONS_WARN.. => format!(" \x1b[33m{times}\x1b[0m"),
+        _ => format!(" {}", dim(&times)),
+    };
+    Some(format!("{} {}{times}", dim("ctx"), painted(used, 50, 75)))
 }
+
+/// Set by how rare it is, not by a known harm: under one session in ten is
+/// compacted three times, and about one in thirty five times.
+const COMPACTIONS_WARN: usize = 3;
+const COMPACTIONS_DANGER: usize = 5;
 
 #[cfg(test)]
 mod tests {
@@ -164,7 +178,7 @@ mod tests {
         assert!(window("5h", &at(1000, 50.0), 1000 + 18_000, true, 18_000).is_none());
         assert!(window("5h", &at(i64::MIN, 50.0), 1000, true, 18_000).is_none());
         assert!(window("5h", &Value::Null, 0, true, 18_000).is_none());
-        let ctx = |p: f64| context(&json!({"context_window": {"used_percentage": p}}));
+        let ctx = |p: f64| context(&json!({"context_window": {"used_percentage": p}}), 0);
         assert_eq!(ctx(34.4).unwrap(), "\x1b[38;5;243mctx\x1b[0m 34%");
         assert_eq!(
             ctx(50.0).unwrap(),
@@ -174,7 +188,21 @@ mod tests {
             ctx(80.0).unwrap(),
             "\x1b[38;5;243mctx\x1b[0m \x1b[31m80%\x1b[0m"
         );
-        assert!(context(&json!({})).is_none());
+        assert!(context(&json!({}), 2).is_none());
+    }
+
+    #[test]
+    fn compactions_follow_the_context() {
+        let ctx = |n| context(&json!({"context_window": {"used_percentage": 47.0}}), n).unwrap();
+        let grey = |text: &str| format!("\x1b[38;5;243m{text}\x1b[0m");
+        let line = |times: &str| format!("{} 47%{times}", grey("ctx"));
+        assert_eq!(ctx(0), line(""));
+        assert_eq!(ctx(1), line(&format!(" {}", grey("×1"))));
+        assert_eq!(ctx(2), line(&format!(" {}", grey("×2"))));
+        assert_eq!(ctx(3), line(" \x1b[33m×3\x1b[0m"));
+        assert_eq!(ctx(4), line(" \x1b[33m×4\x1b[0m"));
+        assert_eq!(ctx(5), line(" \x1b[31m×5\x1b[0m"));
+        assert_eq!(ctx(12), line(" \x1b[31m×12\x1b[0m"));
     }
 
     #[test]

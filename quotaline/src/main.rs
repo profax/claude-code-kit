@@ -1,5 +1,5 @@
-//! Status line for Claude Code: context fill, subscription limits with the
-//! time left until each resets, weekly limits of single models, and the model
+//! Status line for Claude Code: context fill, how many times the context has
+//! been compacted, subscription limits with the time left until each resets, weekly limits of single models, and the model
 //! with its effort level. Claude Code runs the program on a timer and after
 //! every reply (`statusLine` in its settings), passes the session's data as
 //! JSON on stdin, and shows what the program prints.
@@ -13,8 +13,11 @@
 //! - `sessions`: the last reading of each session, to tell fresh from stale;
 //! - `asked_at`: when a session last looked for the login to ask the server;
 //! - `answered_at`: when the server last answered with the model limits;
-//! - `spend`: the day's total for sessions billed by API key.
+//! - `spend`: the day's total for sessions billed by API key;
+//! - `compactions`: the compactions found in each transcript, and how far it
+//!   has been read.
 
+mod compactions;
 mod limits;
 mod login;
 mod plugins;
@@ -223,11 +226,21 @@ fn remove_left(path: &std::path::Path) {
     }
 }
 
+/// The store at `path`, or an empty one when there is none to read.
+fn stored(path: Option<&std::path::Path>) -> Value {
+    path.and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
 /// Reads the session's data from stdin and prints the line.
 fn line() {
     let event: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap_or_default();
     let dir = store_dir().filter(|dir| fs::create_dir_all(dir).is_ok());
     let name = format!("limits{}", login::profile());
+    let path = dir.as_ref().map(|dir| dir.join(format!("{name}.json")));
+    let compactions = compactions::read(&stored(path.as_deref()), &event);
     // Sessions call the program at the same moment: without the lock one
     // would overwrite what another has just added. The lock lasts until the
     // process exits.
@@ -239,13 +252,7 @@ fn line() {
     if let Some(lock) = &lock {
         let _ = lock.lock();
     }
-    let path = dir.as_ref().map(|dir| dir.join(format!("{name}.json")));
-    let mut kept: Value = path
-        .as_ref()
-        .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
+    let mut kept = stored(path.as_deref());
     let now = Timestamp::now().as_second();
     let before = kept.clone();
     // A store that can't keep asked_at would let every refresh of every
@@ -261,6 +268,9 @@ fn line() {
     if paid {
         let day = ZonedDateTime::now().date().to_string();
         spend::tally(&mut kept, &event, &day, now);
+    }
+    if let Some(found) = &compactions {
+        compactions::keep(&mut kept, &event, found, now);
     }
     let mut saved = lock.is_some();
     if kept != before {
@@ -291,7 +301,10 @@ fn line() {
             .chain(render::scoped(&kept, now))
             .collect()
     };
-    let parts: Vec<String> = render::context(&event)
+    let compacted = compactions
+        .and_then(|found| found["ids"].as_array().map(Vec::len))
+        .unwrap_or(0);
+    let parts: Vec<String> = render::context(&event, compacted)
         .into_iter()
         .chain(money)
         .chain(limits)

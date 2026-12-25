@@ -3,6 +3,13 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.16 (unreleased)
+
+- **quotaline** shows how many times the session's context has been
+  compacted, next to its percentage, as in `ctx 47% ×2`. The mark turns
+  yellow at three and red at five. To count compactions, quotaline reads the
+  session's transcript on your machine.
+
 ## 0.1.15 (2026-12-08)
 
 - **image-preview** and **quick-peek**: after a jump to the top of the

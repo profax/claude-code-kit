@@ -224,13 +224,20 @@ Code draws them.
 ## quotaline
 
 ```
-ctx 34% · 5h 21% ↻ 4h 2m · week 62% ↻ 2d 4h 42m · fable 65% · Opus 5.5 medium
+ctx 34% ×2 · 5h 21% ↻ 4h 2m · week 62% ↻ 2d 4h 42m · fable 65% · Opus 5.5 medium
 ```
 
-From left to right: how full the context is, the five-hour and the weekly
-limit with the time until each resets, the weekly limit of a single model if
-your plan has one, and the model with its effort level, plus `fast` while
-fast mode is on. Numbers turn yellow and then red as a limit runs out.
+From left to right: how full the context is and how many times it has been
+compacted, the five-hour and the weekly limit with the time until each
+resets, the weekly limit of a single model if your plan has one, and the
+model with its effort level, plus `fast` while fast mode is on. Numbers turn
+yellow and then red as a limit runs out.
+
+`×2` means that Claude Code has compacted this session's context twice. Each
+time it replaced earlier messages with a summary, so some details may be
+lost. The mark appears after the first compaction and turns yellow at three
+and red at five, because few sessions get that far. `/clear` starts the count
+over.
 
 After a reset, `5h` and `week` show 0% until a session brings the new numbers,
 for at most as long as the window lasts (five hours or a week), and then leave
@@ -264,7 +271,10 @@ limits of any subscription login on the machine.
   is a test server on this machine that the `QUOTALINE_API` variable names. It
   asks at most once in five minutes across all sessions, and not at all when
   it can't write its cache folder, where the sessions note when they last
-  asked. It never refreshes or stores the token. It keeps the numbers in
+  asked. It never refreshes or stores the token. It reads the session's
+  transcript on this machine to count compactions, and stores its path, how
+  far it was read and when, and the IDs of the compactions, but none of the
+  messages. It keeps all of this and the limits in
   `quotaline/limits.json`, with a lock file next to it, in your cache folder
   (`$XDG_CACHE_HOME` or `~/.cache`, or `%LOCALAPPDATA%` on Windows); a
   profile set by `CLAUDE_CONFIG_DIR` has its own `limits-<hash>.json`. `--setup`

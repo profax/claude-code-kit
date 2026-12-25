@@ -1010,3 +1010,139 @@ fn store_files_are_not_written_through_links() {
     home.line(&limits_event("a"));
     assert_eq!(fs::read_to_string(&victim).expect("victim"), "keep me");
 }
+
+/// A transcript in `home` and the event of its session.
+fn transcript(home: &Home, name: &str, text: &str) -> (PathBuf, Value) {
+    let path = home.path().join(name);
+    fs::write(&path, text).expect("transcript");
+    let event = json!({"session_id": name, "transcript_path": &path,
+                       "context_window": {"used_percentage": 47.0}});
+    (path, event)
+}
+
+/// A transcript's line that records a compaction.
+fn compaction(id: &str) -> String {
+    let record = json!({"type": "system", "subtype": "compact_boundary", "uuid": id});
+    format!("{record}\n")
+}
+
+fn append(path: &Path, text: &str) {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .expect("transcript");
+}
+
+#[test]
+fn compactions_are_counted_as_the_transcript_grows() {
+    let home = Home::new();
+    let (path, event) = transcript(&home, "a.jsonl", "{\"type\":\"user\"}\n");
+    assert_eq!(home.line(&event), "ctx 47%");
+    append(&path, &compaction("1"));
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+    // nothing new, as on a timer or on resume
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+    // a line still being written counts once it is whole
+    let next = compaction("2");
+    let (start, end) = next.split_at(40);
+    append(&path, start);
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+    append(&path, end);
+    assert_eq!(home.line(&event), "ctx 47% ×2");
+    // another session, as after /clear, starts from none
+    let (_, cleared) = transcript(&home, "b.jsonl", "{\"type\":\"user\"}\n");
+    assert_eq!(home.line(&cleared), "ctx 47%");
+    assert_eq!(home.line(&event), "ctx 47% ×2");
+}
+
+#[test]
+fn only_the_new_part_of_a_transcript_is_read() {
+    let home = Home::new();
+    let (path, event) = transcript(&home, "a.jsonl", &compaction("1"));
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+    // the part already read is changed in place: a second look would find 9
+    fs::write(&path, compaction("9") + &compaction("2")).expect("transcript");
+    assert_eq!(home.line(&event), "ctx 47% ×2");
+    let kept = fs::read_to_string(home.store()).expect("store");
+    let kept: Value = serde_json::from_str(&kept).expect("JSON");
+    let found = &kept["compactions"][path.to_str().expect("path")];
+    assert_eq!(found["ids"], json!(["1", "2"]));
+}
+
+#[test]
+fn only_records_of_the_main_conversation_count() {
+    let home = Home::new();
+    let quoted = json!({"type": "user", "uuid": "q", "text": compaction("3")});
+    let subagent = json!({"type": "system", "subtype": "compact_boundary",
+                          "uuid": "s", "isSidechain": true});
+    let text = format!(
+        "{}{}{quoted}\n{subagent}\nnot JSON, compact_boundary\n",
+        compaction("1"),
+        // copied further down
+        compaction("1"),
+    );
+    let (_, event) = transcript(&home, "a.jsonl", &text);
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+}
+
+#[test]
+fn shorter_transcript_is_counted_anew() {
+    let home = Home::new();
+    let text = compaction("1") + &compaction("2");
+    let (path, event) = transcript(&home, "a.jsonl", &text);
+    assert_eq!(home.line(&event), "ctx 47% ×2");
+    fs::write(&path, compaction("3")).expect("transcript");
+    assert_eq!(home.line(&event), "ctx 47% ×1");
+}
+
+#[test]
+fn missing_transcript_leaves_the_line_as_it_was() {
+    let home = Home::new();
+    let (path, event) = transcript(&home, "a.jsonl", "");
+    fs::remove_file(&path).expect("transcript");
+    assert_eq!(home.line(&event), "ctx 47%");
+    // a folder instead of a file
+    fs::create_dir(&path).expect("folder");
+    assert_eq!(home.line(&event), "ctx 47%");
+}
+
+#[test]
+fn broken_store_does_not_stop_the_count() {
+    let home = Home::new();
+    let (path, event) = transcript(&home, "a.jsonl", &compaction("1"));
+    let mut entry = json!({});
+    entry[path.to_str().expect("path")] = json!({"read": "x", "ids": 5});
+    for broken in [json!([1]), json!("x"), entry] {
+        home.keep(&json!({"compactions": broken}));
+        assert_eq!(home.line(&event), "ctx 47% ×1");
+    }
+}
+
+/// The READMEs show a line the program really prints: a change to the line
+/// that leaves them behind fails here.
+#[test]
+fn readme_sample_is_a_line_the_program_prints() {
+    let after = |minutes: i64| {
+        Timestamp::from_second(Timestamp::now().as_second() + minutes * 60)
+            .expect("time")
+            .to_string()
+    };
+    let mut answer = usage(21.0, 62.0, &[("Fable", 65.0)]);
+    answer["five_hour"]["resets_at"] = json!(after(4 * 60 + 2));
+    answer["seven_day"]["resets_at"] = json!(after(52 * 60 + 42));
+    let (api, _) = usage_server(&answer);
+    let home = Home::signed_in(&api, 3600);
+    let text = compaction("1") + &compaction("2");
+    let (_, mut event) = transcript(&home, "a.jsonl", &text);
+    event["context_window"]["used_percentage"] = json!(34.0);
+    event["model"] = json!({"display_name": "Opus 5.5"});
+    event["effort"] = json!({"level": "medium"});
+    let line = home.line(&event);
+    for name in ["README.md", "README.ru.md"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(name);
+        let readme = fs::read_to_string(path).expect("README");
+        let shown = readme.lines().find(|line| line.starts_with("ctx "));
+        assert_eq!(shown, Some(line.as_str()), "{name}");
+    }
+}
