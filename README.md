@@ -251,7 +251,7 @@ What a click does depends on the path:
 
 | Path | Click | Alt-click |
 | --- | --- | --- |
-| File in your project | opens beside the conversation, at the line the path names | shows in the file manager |
+| File in your project | opens beside the conversation, at the line the path names | shows in the file manager (exceptions below) |
 | Any other file or folder | shows in the file manager | opens in its default program |
 | `file://` address | opens in its default program | shows in the file manager |
 
@@ -265,6 +265,16 @@ GIF or WebP picture. A project file that doesn't meet these conditions works
 like any other file, and so does one that holds secrets, such as `.env`. On Windows
 without WSL no file opens beside the conversation, and under WSL pictures and
 HTML pages that have a window by the pointer don't either.
+
+Under WSL, Alt-click does nothing on a file that opens beside the conversation,
+and the card doesn't mention it. To show the file in Explorer, run this in the
+project folder, with the path to your file in place of `src/main.rs`:
+
+```
+explorer.exe /select, "$(wslpath -w "src/main.rs")"
+```
+
+Explorer returns exit code 1 even when it works.
 
 A program or a script, such as an `.exe`, a `.command` or a file with no
 extension, is never run: where a click would open it in its default program,
@@ -353,8 +363,8 @@ limits of any subscription login on the machine.
   click it runs the file manager. On an Alt-click it opens the file with its
   default program; a program or a script it shows in the file manager instead.
   A `file://` address works the other way round. For a file that opens
-  beside the conversation the plugin runs nothing: Claude Code reads the file
-  and answers both clicks.
+  beside the conversation, Claude Code itself reads the file and handles the
+  clicks.
 - Each plugin runs `claude plugin list --json` once when Claude Code starts,
   to find another plugin of its name, and `claude plugin uninstall` for it
   only when you choose Remove the other. Keep both is saved in the plugin's

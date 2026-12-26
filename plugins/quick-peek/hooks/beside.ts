@@ -5,6 +5,7 @@ import type { EngineInterface, FsStat } from 'claude-code'
 
 import { isText } from './code'
 import { nameOf } from './paths'
+import type { System } from './system'
 
 type Engine = EngineInterface
 
@@ -43,6 +44,12 @@ export function isViewed (path: string, stat: FsStat, folders: string[]) {
 /** The address of a file's `line` that the engine opens the view at. */
 export const addressOf = (path: string, line: number | undefined) =>
   `file://${path.split('/').map(encodeURIComponent).join('/')}${line === undefined ? '' : `#L${line}`}`
+
+/**
+ * Whether an Alt-click on a link to `addressOf` shows the file in the file manager. The engine answers
+ * it, a plugin can't: under WSL it asks for a file manager over D-Bus, where Explorer is not.
+ */
+export const altAnswered = (system: System) => system !== 'wsl'
 
 /** The transcript's columns in a terminal of `columns` with the view open, as the engine shares them out. */
 const besideView = (columns: number) => columns - Math.min(90, Math.floor(columns * 0.45), columns - 70)

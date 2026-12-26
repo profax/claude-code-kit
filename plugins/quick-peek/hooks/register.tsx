@@ -5,7 +5,7 @@
 // better-claude (MIT, ../LICENSE).
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
-import { addressOf, forgetRoom, hasRoom } from './beside'
+import { addressOf, altAnswered, forgetRoom, hasRoom } from './beside'
 import { isRunnable } from './code'
 import { checkConflicts } from './conflicts'
 import { widthOf, wrap } from './markdown'
@@ -19,6 +19,7 @@ import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
 import { forgetSystem, show, systemOf } from './system'
+import type { System } from './system'
 
 type Engine = EngineInterface
 type Ui = Elements['terminal']
@@ -97,13 +98,14 @@ function shortened (name: string, room: number) {
 /**
  * A card's title. Over a picture `columns` wide it is no wider than the picture, so the card has no
  * empty side: it drops what a click does, then the file's age, then the middle of a long name.
+ * Alt-click is named only where it `isAnswered`.
  */
-function titleOf (target: Target, isBeside: boolean, columns = Infinity) {
+function titleOf (target: Target, isBeside: boolean, isAnswered: boolean, columns = Infinity) {
   const name = nameOf(target.path) || target.path
   const what = target.stat.kind === 'dir' ? 'folder' : sizeOf(target.stat.size)
   const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
   const age = ago(target.stat.mtimeMs)
-  const clicks = isBeside ? ['click: open beside, Alt-click: show in file manager', 'click: open beside'] : ['click: show in file manager']
+  const clicks = isBeside ? [...(isAnswered ? ['click: open beside, Alt-click: show in file manager'] : []), 'click: open beside'] : ['click: show in file manager']
   const fitting = [...clicks.map(click => titled(name, what, age, click)), titled(name, what, age)].find(title => widthOf(title) <= columns)
   if (fitting !== undefined) return fitting
   const short = titled(name, what)
@@ -222,10 +224,10 @@ function redrawCopies ($: Engine, id: string) {
 /**
  * The count of a reply's lines as it is drawn: the line being drawn, at the least; the base64 of the
  * pictures on its cards; whether the engine has drawn Markdown of unknown height before it; whether
- * Claude Code has room to show a file beside the transcript; where a link's card goes; and every link
- * in order.
+ * Claude Code has room to show a file beside the transcript, and answers an Alt-click on a link to
+ * one; where a link's card goes; and every link in order.
  */
-type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean; hasRoom: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
+type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean; hasRoom: boolean; isAltAnswered: boolean; x: number; place: (spot: Spot) => Place; spots: Spot[]; cards: Card[] }
 /**
  * A card as a row drawn after its path draws it again: where it stands against the path's line
  * (`top`, `rows`) or under the transcript (`under` lines below the reply's foot), its column from
@@ -327,7 +329,7 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const picture = cells && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...cells } : undefined
           if (picture) layout.sent += png?.length ?? 0
           const isBeside = layout.hasRoom && target.isViewed === true && target.window === undefined
-          const title = titleOf(target, isBeside, picture?.columns)
+          const title = titleOf(target, isBeside, layout.isAltAnswered, picture?.columns)
           const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
           const scope = scopeOf(layout.requestId, run.link, part)
@@ -433,12 +435,14 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * A reply is drawn twice: once to count its lines, then with the cards in their places. Lines on
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
-function draw (ui: Ui, e: Message, plan: Plan, bullet: string) {
+function draw (ui: Ui, e: Message, plan: Plan, system: System | undefined) {
+  const bullet = system === 'macos' ? MAC_BULLET : BULLET
+  const isAltAnswered = system !== undefined && altAnswered(system)
   const isRoomy = hasRoom(e.viewport?.columns ?? 80)
-  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, bullet, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, bullet, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {
@@ -464,7 +468,7 @@ async function drawRow ($: Engine, e: Transcript, next: (e: Transcript) => Promi
   // The question is cut off only with this drawing, which another then replaces.
   const system = await systemOf($).catch(() => undefined)
   const drawn = await next(e)
-  return swap(drawn, draw($.ui.resolve(e), e, plan, system === 'macos' ? MAC_BULLET : BULLET))
+  return swap(drawn, draw($.ui.resolve(e), e, plan, system))
 }
 
 /** The tree from `next` with the engine's node replaced by `mine`: what other plugins drew around it stays. */
