@@ -1014,21 +1014,40 @@ test('a path cut into many parts sends its picture on as many cards as one drawi
   expect(await sentIn(ui)).toEqual([400 * 1024, 400 * 1024])
 })
 
-/** The width of the card and its title, and the columns of the picture on it. */
-async function pictureCard ($: Engine, w: ReturnType<typeof world>, path: string) {
+/** The width of the card, its title, what it says of clicks under that, and the size of the picture on it. */
+async function pictureCard ($: Engine, w: ReturnType<typeof world>, path: string, viewport = SCREEN) {
   await startSession($)
-  const ui = await reply($, `Saved: ${path}`)
+  const ui = await reply($, `Saved: ${path}`, viewport)
   await w.clock.settle()
   const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
   const title = await ui.find({ type: 'Text', text: / · 12\.0 MB/ })
   const image = await ui.find({ type: 'Image' })
-  return { width: card.props.width, title: title!.text.trim(), columns: image!.props.columns }
+  const hints = (await ui.findAll({ type: 'Text', text: /^ (Alt-)?click: / })).map(line => line.text)
+  return { width: card.props.width, top: card.props.top, title: title!.text.trim(), hints: hints.map(line => line.trim()), widths: hints.map(line => line.length), columns: image!.props.columns, rows: image!.props.rows }
 }
 
 test('the card of a picture is as wide as the picture: its title drops what does not fit', async ($, on) => {
   const { width, title, columns } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' } }), PHOTO)
   expect({ width, columns }).toEqual({ width: 36, columns: 36 })
   expect(title).toMatch(/^avatar\.jpg · 12\.0 MB · \d+d ago$/)
+})
+
+test('a picture too narrow for a title that names the clicks has them on a line of their own', async ($, on) => {
+  const card = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 1600] }), PHOTO)
+  expect(card).toMatchObject({ width: 48, columns: 48, rows: 24, hints: [OPENS], widths: [48], top: -26 })
+  expect(card.title).toMatch(/^avatar\.jpg · 12\.0 MB · \d+d ago$/)
+})
+
+test('over a narrower picture the click and the Alt-click have a line each', async ($, on) => {
+  const card = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' } }), PHOTO)
+  expect(card).toMatchObject({ width: 36, columns: 36, hints: OPENS.split(', '), widths: [36, 36] })
+  expect(card.top).toBe(-3 - Number(card.rows))
+})
+
+test('a picture wide enough for the whole title has no line for the clicks', async ($, on) => {
+  const card = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [3000, 800] }), PHOTO, NARROW)
+  expect(card).toMatchObject({ hints: [], top: -1 - Number(card.rows) })
+  expect(card.title.endsWith(` ago · ${OPENS}`)).toBe(true)
 })
 
 test('a long name over a picture is cut in its middle, and the kind of file and its size stay', async ($, on) => {
@@ -1038,8 +1057,8 @@ test('a long name over a picture is cut in its middle, and the kind of file and 
 })
 
 test('a picture narrower than a name keeps the name readable beside it', async ($, on) => {
-  const { width, title, columns } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [100, 800] }), PHOTO)
-  expect({ width, columns }).toEqual({ width: 22, columns: 6 })
+  const { width, title, columns, hints } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [100, 800] }), PHOTO)
+  expect({ width, columns, hints }).toEqual({ width: 22, columns: 6, hints: ['click: open'] })
   expect(title).toBe('avatar.jpg · 12.0 MB')
 })
 
