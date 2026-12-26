@@ -1178,3 +1178,42 @@ test('another plugin of the same name is named to the user, and goes on their ye
   expect(headers).toEqual(['Plugins'])
   expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'image-preview@better-claude', '--scope', 'project'])
 })
+
+/** Whether a state event is about the word of the kit's plugin `name` that it loaded; the contract here types this plugin's own keys alone. */
+const isRef = (e: object, name: string) => (e as { plugin: string }).plugin === name && (e as { key: string }).key === 'isLoaded'
+
+const KIT_PLUGINS = ['image-preview@claude-code-kit', 'quick-peek@better-claude', 'quick-peek@claude-code-kit'].map(id => ({ id, scope: 'user', enabled: true }))
+
+for (const isLoaded of [false, true]) {
+  test(`with another quick-peek installed, ${isLoaded ? "the kit's own asks for itself when it loaded" : "this plugin asks for the kit's own that didn't load"}`, async ($, on) => {
+    const w = world(on, { plugins: KIT_PLUGINS })
+    forgetConflicts()
+    mock.store(on)
+    const said: unknown[] = []
+    on('state.set', ($, e, next) => {
+      if (isRef(e, 'image-preview')) said.push(e.value)
+      return next(e)
+    })
+    let checks = 0
+    on('state.get', ($, e, next) => {
+      if (!isRef(e, 'quick-peek')) return next(e)
+      checks++
+      return isLoaded ? { value: { value: true, version: 1 } } : next(e)
+    })
+    const asked: string[] = []
+    on('tool.call', ($, e, next) => {
+      if (e.tool !== 'AskUserQuestion') return next(e)
+      const { questions } = e as unknown as { questions: { question: string }[] }
+      asked.push(questions[0]!.question)
+      return { result: { questions, answers: { [questions[0]!.question]: 'Remove the other' } } }
+    })
+    await startSession($)
+    await w.clock.settle()
+    expect(said).toEqual([true])
+    expect(checks).toBe(1)
+    expect(asked).toHaveLength(isLoaded ? 0 : 1)
+    if (isLoaded) return
+    expect(asked[0]).toContain("Claude Code didn't load quick-peek from claude-code-kit")
+    expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'quick-peek@better-claude', '--scope', 'user'])
+  })
+}

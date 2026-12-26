@@ -499,6 +499,11 @@ async function reveal ($: Engine, path: string, isAlt: boolean) {
   await show($, path, opener === undefined, opener)
 }
 
+/** Says that this plugin loaded, so that the kit's other one doesn't ask for it. Never throws. */
+async function sayLoaded ($: Engine) {
+  await $.state.set({ plugin: 'quick-peek', key: 'isLoaded' }, true).catch(() => undefined)
+}
+
 export const register: Register = (on) => {
   // After /clear or a change of session the transcript is drawn anew, and the rows that were on
   // screen do not come back.
@@ -517,7 +522,7 @@ export const register: Register = (on) => {
     forgetOpeners()
     forgetPictures()
     // Not awaited: the list of plugins takes a second, and the session must not wait for it.
-    if (e.isInteractive) void checkConflicts($)
+    if (e.isInteractive) void sayLoaded($).then(() => checkConflicts($))
     return result
   })
 

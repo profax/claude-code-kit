@@ -45,14 +45,22 @@ ImageMagick.
 Then run `/tui fullscreen` once: Claude Code gets the mouse pointer from the
 terminal only in its fullscreen interface, and it keeps that setting.
 
-Of the plugins that share a name, Claude Code loads one: the one listed first
-under `enabledPlugins` in its `settings.json`, usually the one you installed
-first. So if you already have an `image-preview` or `quick-peek` from another
-marketplace, this kit's plugin of that name most likely won't load. Remove the
-other with `claude plugin uninstall <name>@<marketplace>` (`claude plugin list`
-shows where it came from) and restart Claude Code. If this kit's plugin is the
-one that loads, it asks once what to do with the other: "Remove the other"
-uninstalls it, "Keep both" leaves it, and you won't be asked again.
+If you already have an `image-preview` or `quick-peek` from another marketplace,
+the one from this kit most likely won't load. When plugins share a name, Claude
+Code loads only the one listed first under `enabledPlugins` in its
+`settings.json`, usually the one you installed first.
+
+If this kit's `quick-peek` doesn't load, its `image-preview` asks what to do when
+Claude Code starts, and the other way around. "Remove the other" uninstalls the
+plugin from the other marketplace, and this kit's plugin loads after you restart
+Claude Code. "Keep both" leaves things as they are: this kit's plugin still won't
+load, and you won't be asked again. If this kit's plugin is listed first, it
+loads and asks whether to remove the other one.
+
+If neither plugin from this kit loads, you won't see the question. Uninstall the
+plugin from the other marketplace yourself with `claude plugin uninstall
+<name>@<marketplace>` and restart Claude Code. `claude plugin list` shows the
+marketplace of each plugin.
 
 In tmux 3.7b hovering works with tmux's default settings. If it does nothing
 in your tmux, try adding `set -g mouse on` to `~/.tmux.conf` and running
@@ -390,9 +398,10 @@ limits of any subscription login on the machine.
   supports `org.freedesktop.FileManager1`, so the card mentions Alt-click only
   where it works.
 - Each plugin runs `claude plugin list --json` once when Claude Code starts,
-  to find another plugin of its name, and `claude plugin uninstall` for it
-  only when you choose Remove the other. Keep both is saved in the plugin's
-  own store.
+  to find a plugin from another marketplace with the same name as one of this
+  kit's. It runs `claude plugin uninstall` only when you choose Remove the
+  other. If you choose Keep both, the plugin that asked saves that in its own
+  store.
 
 The plugins send nothing over the network. When a plugin can't do part of
 its work (quick-peek can't read a reply, image-preview can't read the prompt
