@@ -644,6 +644,9 @@ test('a new session\'s file, written only after its first prompt is drawn, still
   expect(await waiting.find({ key: 'float-1' })).toBeUndefined()
 })
 
+// What `xdg-open` was asked for. A shell starts it, which leaves the viewer running.
+const opened = (w: { runs: string[][] }) => w.runs.filter(argv => argv.includes('xdg-open')).map(argv => argv.at(-1))
+
 test('a click on a chip opens the image in the desktop\'s viewer', async ($, on) => {
   const w = world(on, { draft: '[Image #1]' })
   await startSession($)
@@ -652,7 +655,19 @@ test('a click on a chip opens the image in the desktop\'s viewer', async ($, on)
   await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'chip:1' })
   await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'chip:1' })
   await w.clock.settle()
-  expect(w.runs).toContainEqual(['xdg-open', `${FOLDER}/images/1.png`])
+  expect(opened(w)).toEqual([`${FOLDER}/images/1.png`])
+})
+
+test('an image its viewer fails to open is shown in the file manager', async ($, on) => {
+  const w = world(on, { draft: '[Image #1]', refusing: { sh: 'no application' } })
+  await startSession($)
+  await w.clock.settle()
+  const ui = await band($)
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'chip:1' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'chip:1' })
+  await w.clock.settle()
+  expect(opened(w)).toEqual([`${FOLDER}/images/1.png`])
+  expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${FOLDER}/images/1.png`)
 })
 
 test('a sent prompt\'s [Image #N] on its first line takes the pointer and the click: hover shows, a click opens', async ($, on) => {
@@ -672,12 +687,12 @@ test('a sent prompt\'s [Image #N] on its first line takes the pointer and the cl
   await message.pointer({ type: 'down', x: 3, y: 0, button: 'left', in: 'token:1' })
   await message.pointer({ type: 'up', x: 30, y: 4, button: 'left', in: 'token:1' })
   await w.clock.settle()
-  expect(w.runs.filter(argv => argv[0] === 'xdg-open')).toEqual([])
+  expect(opened(w)).toEqual([])
 
   await message.pointer({ type: 'down', x: 3, y: 0, button: 'left', in: 'token:1' })
   await message.pointer({ type: 'up', x: 3, y: 0, button: 'left', in: 'token:1' })
   await w.clock.settle()
-  expect(w.runs).toContainEqual(['xdg-open', `${FOLDER}/images/1.png`])
+  expect(opened(w)).toEqual([`${FOLDER}/images/1.png`])
 })
 
 test('an [Image #N] the first line wraps onto takes the pointer on the row it wrapped to', async ($, on) => {
@@ -891,7 +906,7 @@ for (const [platform, program, file] of [['macos', 'open', `${FOLDER}/images/1.p
     await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'chip:1' })
     await w.clock.settle()
     expect(w.runs).toContainEqual([program, file])
-    expect(w.runs.filter(argv => argv[0] === 'xdg-open')).toEqual([])
+    expect(opened(w)).toEqual([])
   })
 }
 
@@ -1046,7 +1061,7 @@ test('under WSL a click opens the image in Windows\' viewer', async ($, on) => {
   await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'chip:1' })
   await w.clock.settle()
   expect(w.runs).toContainEqual(['explorer.exe', `\\\\wsl.localhost\\Ubuntu${FOLDER.replaceAll('/', '\\')}\\images\\1.png`])
-  expect(w.runs.filter(argv => argv[0] === 'xdg-open')).toEqual([])
+  expect(opened(w)).toEqual([])
 })
 
 
