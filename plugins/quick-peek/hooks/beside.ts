@@ -5,6 +5,7 @@ import type { EngineInterface, FsStat } from 'claude-code'
 
 import { isText } from './code'
 import { nameOf } from './paths'
+import { run } from './system'
 import type { System } from './system'
 
 type Engine = EngineInterface
@@ -45,11 +46,32 @@ export function isViewed (path: string, stat: FsStat, folders: string[]) {
 export const addressOf = (path: string, line: number | undefined) =>
   `file://${path.split('/').map(encodeURIComponent).join('/')}${line === undefined ? '' : `#L${line}`}`
 
+let managed: Promise<boolean> | undefined
+
+/** Whether a program answers FileManager1 or D-Bus can start one that does. */
+async function isManaged ($: Engine) {
+  const names = await Promise.all(['ListNames', 'ListActivatableNames'].map(list =>
+    run($, ['dbus-send', '--session', '--print-reply', '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', `org.freedesktop.DBus.${list}`], { timeoutMs: 2000 })))
+  return names.some(listed => listed?.stdout.includes('"org.freedesktop.FileManager1"'))
+}
+
 /**
  * Whether an Alt-click on a link to `addressOf` shows the file in the file manager. The engine answers
- * it, a plugin can't: under WSL it asks for a file manager over D-Bus, where Explorer is not.
+ * it, a plugin can't: on Linux and under WSL it asks for FileManager1 over D-Bus and tries nothing else,
+ * and Explorer is not there. On Linux learned once until `forgetManager`; throws when cut off.
  */
-export const altAnswered = (system: System) => system !== 'wsl'
+export async function isAltAnswered ($: Engine, system: System) {
+  if (system !== 'linux') return system !== 'wsl'
+  return (managed ??= isManaged($).catch(error => {
+    managed = undefined
+    throw error
+  }))
+}
+
+/** Makes the next `isAltAnswered` ask again: a session starts. */
+export function forgetManager () {
+  managed = undefined
+}
 
 /** The transcript's columns in a terminal of `columns` with the view open, as the engine shares them out. */
 const besideView = (columns: number) => columns - Math.min(90, Math.floor(columns * 0.45), columns - 70)

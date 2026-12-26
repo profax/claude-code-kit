@@ -5,7 +5,7 @@
 // better-claude (MIT, ../LICENSE).
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
-import { addressOf, altAnswered, forgetRoom, hasRoom } from './beside'
+import { addressOf, forgetManager, forgetRoom, hasRoom, isAltAnswered } from './beside'
 import { isRunnable } from './code'
 import { checkConflicts } from './conflicts'
 import { widthOf, wrap } from './markdown'
@@ -19,7 +19,6 @@ import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
 import { forgetSystem, show, systemOf } from './system'
-import type { System } from './system'
 
 type Engine = EngineInterface
 type Ui = Elements['terminal']
@@ -435,14 +434,12 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * A reply is drawn twice: once to count its lines, then with the cards in their places. Lines on
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
-function draw (ui: Ui, e: Message, plan: Plan, system: System | undefined) {
-  const bullet = system === 'macos' ? MAC_BULLET : BULLET
-  const isAltAnswered = system !== undefined && altAnswered(system)
+function draw (ui: Ui, e: Message, plan: Plan, bullet: string, isAnswered: boolean) {
   const isRoomy = hasRoom(e.viewport?.columns ?? 80)
-  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
+  const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered: isAnswered, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
   drawWith(ui, e, plan, bullet, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
-  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
+  const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, isAltAnswered: isAnswered, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
   const drawn = drawWith(ui, e, plan, bullet, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {
@@ -465,10 +462,11 @@ async function drawRow ($: Engine, e: Transcript, next: (e: Transcript) => Promi
     linked.delete(e.requestId)
     return next(e)
   }
-  // The question is cut off only with this drawing, which another then replaces.
+  // A question is cut off only with this drawing, which another then replaces.
   const system = await systemOf($).catch(() => undefined)
+  const isAnswered = system !== undefined && plan.targets.some(target => target.isViewed) && (await isAltAnswered($, system).catch(() => false))
   const drawn = await next(e)
-  return swap(drawn, draw($.ui.resolve(e), e, plan, system))
+  return swap(drawn, draw($.ui.resolve(e), e, plan, system === 'macos' ? MAC_BULLET : BULLET, isAnswered))
 }
 
 /** The tree from `next` with the engine's node replaced by `mine`: what other plugins drew around it stays. */
@@ -507,6 +505,7 @@ export const register: Register = (on) => {
   // The rows noted by now are the new session's: the engine draws a resumed session before it starts.
   on('session.start', async ($, e, next) => {
     forgetSystem()
+    forgetManager()
     const result = await next(e)
     forgetPlans()
     forgetPictures()

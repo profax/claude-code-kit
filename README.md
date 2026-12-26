@@ -276,6 +276,11 @@ explorer.exe /select, "$(wslpath -w "src/main.rs")"
 
 Explorer returns exit code 1 even when it works.
 
+On Linux, Alt-click on a file that opens beside the conversation works only if
+your file manager supports the D-Bus interface `org.freedesktop.FileManager1`,
+as Nautilus does. If it doesn't, the card leaves Alt-click out. To open the
+file's folder, run `xdg-open` with the path to the folder.
+
 A program or a script, such as an `.exe`, a `.command` or a file with no
 extension, is never run: where a click would open it in its default program,
 it is shown in its folder.
@@ -364,7 +369,9 @@ limits of any subscription login on the machine.
   default program; a program or a script it shows in the file manager instead.
   A `file://` address works the other way round. For a file that opens
   beside the conversation, Claude Code itself reads the file and handles the
-  clicks.
+  clicks. On Linux the plugin runs `dbus-send` to check for a file manager that
+  supports `org.freedesktop.FileManager1`, so the card mentions Alt-click only
+  where it works.
 - Each plugin runs `claude plugin list --json` once when Claude Code starts,
   to find another plugin of its name, and `claude plugin uninstall` for it
   only when you choose Remove the other. Keep both is saved in the plugin's
