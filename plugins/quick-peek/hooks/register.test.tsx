@@ -34,7 +34,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
 
 /**
  * Everything beneath the plugin: the session (its folder lost when `cwdError` is given), the files that
- * are there, the programs it runs (those in `failing` exit 1), the size in `pixels` of every picture
+ * are there, the programs it runs (those in `failing` exit 1, and `uname` gives no answer), the size in `pixels` of every picture
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
  * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
  */
@@ -61,6 +61,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     // `uname` only tells the plugin which system it is on; Windows has none.
     if (e.argv[0] === 'uname') {
       if (isWindows) return { deny: 'ENOENT: uname' }
+      if (failing.includes('uname')) return { deny: 'uname: no answer within 30000 ms' }
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'tmux') return { value: { exitCode: tmux === undefined ? 127 : 0, stdout: `${tmux ?? ''}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -78,7 +79,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   on('fs.stat', ($, e) => {
     const path = asked(e.path)
     if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
-    const kind = there[path]
+    const kind = platform === 'macos' && path === '/System/Library/CoreServices' ? 'dir' : there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
     return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
   })
@@ -349,6 +350,15 @@ test('a reply with a link keeps the blank row the engine draws above each block 
   }
 })
 
+for (const [platform, sign] of [['macos', '⏺'], ['linux', '●'], ['wsl', '●']] as const) {
+  test(`a reply with a link starts with the sign the engine puts before a reply on ${platform}`, async ($, on) => {
+    world(on, { platform })
+    await startSession($)
+    const ui = await reply($, 'Mira src/app.ts')
+    expect(await ui.find({ type: 'Text', text: sign })).toBeDefined()
+  })
+}
+
 test('a file address names its path: percent-encoded or not, and on Windows from its drive; on another host it names none', () => {
   const found = (text: string) => pathsIn(text).map(({ start, end, target, isAddress }) => [text.slice(start, end), target, isAddress === true])
   expect(found('Abre file:///Users/ana/videos/borrador.mp4. Y file:///Users/ana/my%20doc.pdf')).toEqual([
@@ -470,6 +480,18 @@ test('on macOS a click selects the path in Finder; an alt-click opens it', async
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send')).toEqual([])
 })
 
+test('on a Mac too busy to answer `uname` a click still selects the path in Finder', async ($, on) => {
+  // Taken for Linux, a Mac was asked for `dbus-send` and `xdg-open`, which it lacks, and no click did
+  // anything until the session ended.
+  const w = world(on, { platform: 'macos', failing: ['uname'] })
+  await startSession($)
+  const ui = await reply($, `Listo: ${VIDEO}`)
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await w.clock.settle()
+  expect(w.runs).toEqual([['open', '-R', VIDEO]])
+})
+
 test('each path carries a card the terminal reveals over it', async ($, on) => {
   world(on)
   await startSession($)
@@ -479,7 +501,7 @@ test('each path carries a card the terminal reveals over it', async ($, on) => {
 })
 
 type Shown = { first: number; last: number; of: number }
-const shownAt = ($: Engine, requestId: string, text: string, onScreen: Shown, viewport = SCREEN) =>
+const shownAt = ($: Engine, requestId: string, text: string, onScreen: Shown | undefined, viewport = SCREEN) =>
   $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true, onScreen }, viewport })
 /**
  * The card's rows from its path's row (negative above it), title and lines of code; a card set
@@ -604,6 +626,27 @@ test('rows that left the screen unannounced, on a jump to the top or in the ctrl
   const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
   await w.clock.advance(1000)
   expect(await cardRows(ui)).toEqual({ top: -8, bottom: 0, lines: 7 })
+})
+
+test('in a resumed session a card under the transcript clears its last reply, prompts between them counted', async ($, on) => {
+  // Seen in Claude Code 2.1.325 and 2.1.358: a resumed session is drawn whole and in order, then the
+  // prompts and the last replies again, now with their place on screen, then the session starts, and
+  // only then is the first reply drawn again. The card's title lay over the last reply.
+  world(on)
+  const promptAt = (requestId: string, text: string, onScreen?: Shown) =>
+    $.ui.mount({ plugin: 'quick-peek', surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'unclassified' }, isExpanded: false, onScreen }, viewport: SCREEN })
+  const replyTo = (text: string, onScreen: Shown) => ({ text, isFirstOfReply: true, onScreen })
+  const prompts = [await promptAt('m-1', 'Una pregunta')]
+  const first = await shownAt($, 'a-1', 'Mira src/app.ts', undefined)
+  prompts.push(await promptAt('m-2', 'Otra pregunta'))
+  const last = await shownAt($, 'a-2', 'Nada que ver aquí', undefined)
+  const place = { first: 0, last: 1, of: 2 }
+  for (const [i, prompt] of prompts.entries()) await prompt.redraw({ text: ['Una pregunta', 'Otra pregunta'][i]!, origin: { kind: 'unclassified' }, isExpanded: false, onScreen: place })
+  await last.redraw(replyTo('Nada que ver aquí', { first: 0, last: 3, of: 4 }))
+  await startSession($)
+  await first.redraw(replyTo('Mira src/app.ts', place))
+  // Under the second prompt's 2 lines and the last reply's 4.
+  expect(await cardRows(first)).toEqual({ top: 7, bottom: 15, lines: 7 })
 })
 
 test('after a /clear the rows that filled the screen are gone, and the card opens under the path', async ($, on) => {

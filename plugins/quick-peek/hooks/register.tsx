@@ -18,12 +18,14 @@ import { closeWindow, forgetWindow, openWindow } from './popup'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import type { Place, Spot, Transcript } from './ledger'
 import { sizeOf } from './size'
-import { forgetSystem, show } from './system'
+import { forgetSystem, show, systemOf } from './system'
 
 type Engine = EngineInterface
 type Ui = Elements['terminal']
 type Message = Extract<Transcript, { component: 'AssistantMessage' }>
 
+// The sign before a reply, as the engine draws it: a Mac has one of its own.
+const MAC_BULLET = '⏺'
 const BULLET = '●'
 const BULLET_COLUMNS = 2
 // The engine draws each block of a reply under a blank row, a part of the block's own lines.
@@ -339,7 +341,7 @@ function drawList (ui: Ui, list: DrawnItem[], width: number, targets: Target[], 
   })
 }
 
-function drawWith (ui: Ui, e: Message, plan: Plan, layout: Layout) {
+function drawWith (ui: Ui, e: Message, plan: Plan, bullet: string, layout: Layout) {
   const { Box, Markdown, Text } = ui
   const width = Math.max(10, (e.viewport?.columns ?? 80) - BULLET_COLUMNS)
   const parts = new Map<number, number>()
@@ -362,7 +364,7 @@ function drawWith (ui: Ui, e: Message, plan: Plan, layout: Layout) {
   })
   return (
     <Box flexDirection="row" marginTop={REPLY_MARGIN}>
-      <Box minWidth={BULLET_COLUMNS} flexShrink={0}>{e.props.isFirstOfReply && <Text color="text">{BULLET}</Text>}</Box>
+      <Box minWidth={BULLET_COLUMNS} flexShrink={0}>{e.props.isFirstOfReply && <Text color="text">{bullet}</Text>}</Box>
       <Box flexDirection="column" width={width}>{withCards(ui, drawn)}</Box>
     </Box>
   )
@@ -389,13 +391,13 @@ function withCards (ui: Ui, drawn: { top: number; cards: Card[]; element: Render
  * A reply is drawn twice: once to count its lines, then with the cards in their places. Lines on
  * screen beyond the count were added by the engine's Markdown, and where they are is not known.
  */
-function draw (ui: Ui, e: Message, plan: Plan) {
+function draw (ui: Ui, e: Message, plan: Plan, bullet: string) {
   const isRoomy = hasRoom(e.viewport?.columns ?? 80)
   const counted: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ({ top: -1 - spot.lines, lines: spot.lines }), spots: [], cards: [] }
-  drawWith(ui, e, plan, counted)
+  drawWith(ui, e, plan, bullet, counted)
   const slack = Math.max(0, (e.props.onScreen?.of ?? 0) - counted.row)
   const layout: Layout = { requestId: e.requestId, row: REPLY_MARGIN, sent: 0, isUnknown: false, hasRoom: isRoomy, x: BULLET_COLUMNS, place: spot => ledger.placeOf(e.requestId, spot, slack), spots: [], cards: [] }
-  const drawn = drawWith(ui, e, plan, layout)
+  const drawn = drawWith(ui, e, plan, bullet, layout)
   // The lines the count missed are all above the path or all below it, unless the card is inexact.
   for (const card of layout.cards) {
     card.below = layout.row - 1 - card.line + (card.isBeforeUnknown ? slack : 0)
@@ -417,8 +419,10 @@ async function drawRow ($: Engine, e: Transcript, next: (e: Transcript) => Promi
     linked.delete(e.requestId)
     return next(e)
   }
+  // The question is cut off only with this drawing, which another then replaces.
+  const system = await systemOf($).catch(() => undefined)
   const drawn = await next(e)
-  return swap(drawn, draw($.ui.resolve(e), e, plan))
+  return swap(drawn, draw($.ui.resolve(e), e, plan, system === 'macos' ? MAC_BULLET : BULLET))
 }
 
 /** The tree from `next` with the engine's node replaced by `mine`: what other plugins drew around it stays. */
@@ -454,8 +458,8 @@ export const register: Register = (on) => {
     return result
   })
 
+  // The rows noted by now are the new session's: the engine draws a resumed session before it starts.
   on('session.start', async ($, e, next) => {
-    forget()
     forgetSystem()
     const result = await next(e)
     forgetPlans()
@@ -464,13 +468,6 @@ export const register: Register = (on) => {
     if (e.isInteractive) void checkConflicts($)
     return result
   })
-
-  // Prompts drawn after the first one is sent are drawn by the engine in their place.
-  on('prompt.submit', async ($, e, next) => {
-    const result = await next(e)
-    ledger.isBatching = false
-    return result
-  }).catch(($, e, next) => next(e))
 
   on('ui.message', async ($, e, next) => {
     const result = await next(e)

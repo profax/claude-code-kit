@@ -11,10 +11,9 @@ type OnScreen = NonNullable<Transcript['props']['onScreen']>
 
 /**
  * A transcript row: its number among the rows in the order first drawn, how many rows had been
- * first drawn by its latest drawing, whether it is a prompt from the batch a session starts with,
- * which of its lines are on screen, and a prompt's text.
+ * first drawn by its latest drawing, which of its lines are on screen, and a prompt's text.
  */
-type Seen = { component: Transcript['component']; seen: number; drawnAt: number; isBatchPrompt: boolean; onScreen: OnScreen | null | undefined; text?: string }
+type Seen = { component: Transcript['component']; seen: number; drawnAt: number; onScreen: OnScreen | null | undefined; text?: string }
 /**
  * Where a path's card goes: how many lines its top is from the path's line (negative is above the
  * path), or under the transcript's last line how many lines below the reply's foot, which holds
@@ -43,19 +42,12 @@ export class Ledger {
   moves = 0
   /** The screen's height; a guess until the engine first says. */
   screenRows = 40
-  /**
-   * The module loads when a session starts or on a reload, and the engine draws every row at once.
-   * It draws the prompts of such a batch apart from the rest, so their place among the rows is not
-   * known.
-   */
-  isBatching = true
   /** The rows drawn since `startRecount`, while one runs. */
   #redrawn: Set<string> | undefined
 
   /** Forgets every row: the transcript is drawn anew. */
   clear () {
     this.rows.clear()
-    this.isBatching = true
   }
 
   /** Notes a transcript row before the first await, so in the transcript's order; true if it has moved. */
@@ -67,7 +59,7 @@ export class Ledger {
     const row = this.rows.get(rowId)
     if (!row) {
       this.moves++
-      this.rows.set(rowId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, isBatchPrompt: this.isBatching && e.component === 'UserMessage', onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
+      this.rows.set(rowId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
       return true
     }
     row.drawnAt = this.seenRows
@@ -150,7 +142,7 @@ export class Ledger {
       if (shown === null) continue
       const rows = shown.last - shown.first + 1
       all += rows
-      if (id === requestId || row.isBatchPrompt) continue
+      if (id === requestId) continue
       // A row cut at the top is the top one on screen and a row cut at the bottom the lowest one,
       // whenever they were drawn.
       if (shown.first > 0 || (shown.last === shown.of - 1 && row.seen < me.seen)) before += rows
@@ -214,7 +206,7 @@ export class Ledger {
     if (!me?.onScreen || me.onScreen.last !== me.onScreen.of - 1) return reach
     let foot = 0
     for (const [id, row] of this.rows) {
-      if (row.seen <= me.seen || row.isBatchPrompt || row.onScreen === undefined || this.isReplaced(id, row)) continue
+      if (row.seen <= me.seen || row.onScreen === undefined || this.isReplaced(id, row)) continue
       if (row.onScreen === null || row.onScreen.first > 0) break
       foot += row.onScreen.of
       reach.push({ id, rows: row.onScreen.of, foot })
