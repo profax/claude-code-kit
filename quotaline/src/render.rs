@@ -88,7 +88,7 @@ fn painted(used: f64, warn: i64, danger: i64) -> String {
     format!("{color}{percent}%\x1b[0m")
 }
 
-/// Grey for labels and times, so the eye lands on the numbers. A fixed grey
+/// Gray for labels and times, so the eye lands on the numbers. A fixed gray
 /// and not the dim attribute (SGR 2), which nearly vanishes on a light theme.
 /// 243 is the step of the 256-color ramp that keeps about 4.5:1 contrast on
 /// both a white and a black background.
@@ -194,11 +194,11 @@ mod tests {
     #[test]
     fn compactions_follow_the_context() {
         let ctx = |n| context(&json!({"context_window": {"used_percentage": 47.0}}), n).unwrap();
-        let grey = |text: &str| format!("\x1b[38;5;243m{text}\x1b[0m");
-        let line = |times: &str| format!("{} 47%{times}", grey("ctx"));
+        let gray = |text: &str| format!("\x1b[38;5;243m{text}\x1b[0m");
+        let line = |times: &str| format!("{} 47%{times}", gray("ctx"));
         assert_eq!(ctx(0), line(""));
-        assert_eq!(ctx(1), line(&format!(" {}", grey("×1"))));
-        assert_eq!(ctx(2), line(&format!(" {}", grey("×2"))));
+        assert_eq!(ctx(1), line(&format!(" {}", gray("×1"))));
+        assert_eq!(ctx(2), line(&format!(" {}", gray("×2"))));
         assert_eq!(ctx(3), line(" \x1b[33m×3\x1b[0m"));
         assert_eq!(ctx(4), line(" \x1b[33m×4\x1b[0m"));
         assert_eq!(ctx(5), line(" \x1b[31m×5\x1b[0m"));
@@ -214,9 +214,9 @@ mod tests {
             )
             .join(" ")
         };
-        let grey = |text: &str| format!("\x1b[38;5;243m{text}\x1b[0m");
+        let gray = |text: &str| format!("\x1b[38;5;243m{text}\x1b[0m");
         // resets together with the week, or names no time of its own
-        let with_week = format!("{} 64%", grey("fable"));
+        let with_week = format!("{} 64%", gray("fable"));
         assert_eq!(
             line(json!({"name": "Fable", "used_percentage": 64.0, "resets_at": 1030})),
             with_week
@@ -228,7 +228,7 @@ mod tests {
         // a time of its own
         assert_eq!(
             line(json!({"name": "Fable", "used_percentage": 95.0, "resets_at": 4000})),
-            format!("{} \x1b[31m95%\x1b[0m{}", grey("fable"), grey(" ↻ 1h 0m"))
+            format!("{} \x1b[31m95%\x1b[0m{}", gray("fable"), gray(" ↻ 1h 0m"))
         );
     }
 
