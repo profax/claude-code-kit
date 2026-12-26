@@ -221,8 +221,8 @@ async function clicked ($: Engine, w: ReturnType<typeof world>, path: string, vi
   return { click: ran[0]!, altClick: ran[1]!, says: title.trim().split(' ago · ')[1] }
 }
 
-const OPENS = 'click: open, Alt-click: show in file manager'
-const SHOWS = 'click: show in file manager'
+const OPENS = 'click: open, Alt-click: show in folder'
+const SHOWS = 'click: show in folder'
 // Too narrow for the view beside the transcript, wide enough for a card's whole title.
 const NARROW = { columns: 105, rows: 40, isFullscreen: true }
 
@@ -311,7 +311,7 @@ test('a card says nothing of a click until the system has said whether it has a 
   const ui = await reply($, `Listo: ${VIDEO}`, NARROW)
   expect(await ui.find({ type: 'Text', text: /borrador\.mp4 · 12\.0 MB · \d+[smhd] ago *$/ })).toBeDefined()
   await w.clock.advance(1000)
-  expect(await ui.find({ type: 'Text', text: /ago · click: open, Alt-click: show in file manager/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /ago · click: open, Alt-click: show in folder/ })).toBeDefined()
 })
 
 test('on Windows a click on an .exe selects it in Explorer', async ($, on) => {
@@ -1044,6 +1044,14 @@ test('over a narrower picture the click and the Alt-click have a line each', asy
   expect(card.top).toBe(-3 - Number(card.rows))
 })
 
+// Seen in Ghostty: a picture took 30 columns, and its card said nothing of an Alt-click.
+for (const height of [480, 540, 1200]) {
+  test(`the card of a picture 300 pixels by ${height} names the Alt-click too`, async ($, on) => {
+    const card = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [300, height] }), PHOTO)
+    expect(card.hints).toEqual(OPENS.split(', '))
+  })
+}
+
 test('a picture wide enough for the whole title has no line for the clicks', async ($, on) => {
   const card = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [3000, 800] }), PHOTO, NARROW)
   expect(card).toMatchObject({ hints: [], top: -1 - Number(card.rows) })
@@ -1058,7 +1066,7 @@ test('a long name over a picture is cut in its middle, and the kind of file and 
 
 test('a picture narrower than a name keeps the name readable beside it', async ($, on) => {
   const { width, title, columns, hints } = await pictureCard($, world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [100, 800] }), PHOTO)
-  expect({ width, columns, hints }).toEqual({ width: 22, columns: 6, hints: ['click: open'] })
+  expect({ width, columns, hints }).toEqual({ width: 27, columns: 6, hints: OPENS.split(', ') })
   expect(title).toBe('avatar.jpg · 12.0 MB')
 })
 
@@ -1239,7 +1247,7 @@ test('a picture that fits on the reply\'s own lines smaller stays on them, and n
   // Seven lines of the hook's, then the last row.
   const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 1, of: 2 })
   await w.clock.settle()
-  expect(await pictureRows(ui)).toEqual({ top: 1, rows: 18 })
+  expect(await pictureRows(ui)).toEqual({ top: 1, rows: 17 })
   expect((await below.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute')).toEqual([])
 })
 
@@ -1374,7 +1382,7 @@ test('a file of the project is a link Claude Code opens beside the transcript, a
   const ui = await reply($, 'Look at src/app.ts:4 and `src/app.ts`', WIDE)
   expect(await addressesIn(ui)).toEqual([`file://${SOURCE}#L4`, `file://${SOURCE}`])
   expect(await ui.find({ key: 'path:0:0' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /app\.ts · .* · click: open beside, Alt-click: show in file manager/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /app\.ts · .* · click: open beside, Alt-click: show in folder/ })).toBeDefined()
   expect((await ui.findAll({ type: 'Text' })).filter(text => text.props.underline === true)).toHaveLength(2)
 })
 
@@ -1393,7 +1401,7 @@ for (const [manager, isNamed] of [['ListActivatableNames', true], ['ListNames', 
     await startSession($)
     const ui = await reply($, 'See src/app.ts', WIDE)
     expect(await addressesIn(ui)).toEqual([`file://${SOURCE}`])
-    expect(await ui.find({ type: 'Text', text: isNamed ? /click: open beside, Alt-click: show in file manager/ : /click: open beside *$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: isNamed ? /click: open beside, Alt-click: show in folder/ : /click: open beside *$/ })).toBeDefined()
   })
 }
 
