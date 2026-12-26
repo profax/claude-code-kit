@@ -40,7 +40,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * More `files` are there, each with the path it leads to, a folder where that ends in a slash. The system has a
  * program for every file but those whose names end in one of `without`; on Linux it is started by `opener`.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames', files = {}, without = [], opener = 'xdg-open' }: { manager?: 'ListNames' | 'ListActivatableNames' | 'none'; files?: Record<string, string>; without?: string[]; opener?: string; version?: string; isRepo?: boolean; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames', files = {}, without = [], opener = 'xdg-open', askingMs = 0 }: { askingMs?: number; manager?: 'ListNames' | 'ListActivatableNames' | 'none'; files?: Record<string, string>; without?: string[]; opener?: string; version?: string; isRepo?: boolean; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -80,7 +80,8 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       const names = pairs ? pairs.filter((_, i) => i % 2 === 1) : extensions!.split(' ')
       const program = !pairs ? 'explorer.exe' : platform === 'macos' ? 'open' : opener
       const lines = names.map(name => (without.some(end => name.endsWith(end)) ? '-' : program))
-      return { value: { exitCode: 0, stdout: `${lines.join('\n')}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      const answer = { value: { exitCode: 0, stdout: `${lines.join('\n')}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      return askingMs > 0 ? clock.sleep(askingMs).then(() => answer) : answer
     }
     // On Linux a shell leaves a program on its own: the command after the script is what counts.
     if (e.argv[0] === 'sh' && e.argv[2]!.includes('nohup')) {
@@ -103,7 +104,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
     const kind = platform === 'macos' && path === '/System/Library/CoreServices' ? 'dir' : there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
-    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: (files[path] ?? path) !== path, realPath: files[path] ?? path } }
+    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path.endsWith('.html') ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: (files[path] ?? path) !== path, realPath: files[path] ?? path } }
   })
   on('fs.read', ($, e) => {
     const path = asked(e.path)
@@ -302,11 +303,11 @@ for (const platform of ['windows', 'wsl'] as const) {
 }
 
 test('a card says nothing of a click until the system has said whether it has a program for the file', async ($, on) => {
-  const w = world(on, { platform: 'macos', cutOff: ['osascript'] })
+  const w = world(on, { platform: 'macos', askingMs: 1000 })
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`, NARROW)
   expect(await ui.find({ type: 'Text', text: /borrador\.mp4 · 12\.0 MB · \d+[smhd] ago *$/ })).toBeDefined()
-  await w.clock.settle()
+  await w.clock.advance(1000)
   expect(await ui.find({ type: 'Text', text: /ago · click: open, Alt-click: show in file manager/ })).toBeDefined()
 })
 
@@ -819,7 +820,9 @@ test('after a /clear the rows that filled the screen are gone, and the card open
   world(on)
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
   await startSession($)
-  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 37, of: 38 })
+  const gone = await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 37, of: 38 })
+  // The engine drops the row and tells no plugin.
+  await gone.unmount()
   await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
   const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
   expect(await cardRows(ui)).toEqual({ top: 1, bottom: 9, lines: 7 })
