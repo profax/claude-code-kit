@@ -18,6 +18,33 @@ fn session(kept: &Value, event: &Value) -> Option<String> {
     (usd >= 0.005 && usd - from >= 0.005).then(|| format!("${usd:.2}"))
 }
 
+/// How long a session is remembered after it was last seen: it can be
+/// resumed weeks later.
+const KEPT: i64 = 30 * 86_400;
+
+/// Whether the session was ever seen with subscription limits.
+pub fn is_subscribed(kept: &Value, id: &str) -> bool {
+    kept["spend"]["sessions"][id]["subscribed"] == true
+}
+
+/// Remembers that a subscription pays for the session. Its numbers in the
+/// store are forgotten once its windows have reset, and an idle session's
+/// data has no limits from then on. Noted once a day, not at every call.
+pub fn subscribed(kept: &mut Value, event: &Value, now: i64) {
+    let Some(id) = event["session_id"].as_str() else {
+        return;
+    };
+    let seen = kept["spend"]["sessions"][id]["seen"].as_i64();
+    if is_subscribed(kept, id) && seen.is_some_and(|seen| now - seen < 86_400) {
+        return;
+    }
+    let spend = crate::object(&mut kept["spend"]);
+    if let Some(sessions) = spend["sessions"].as_object_mut() {
+        sessions.retain(|_, last| last["seen"].as_i64() > Some(now - KEPT));
+    }
+    crate::object(&mut spend["sessions"])[id] = json!({"subscribed": true, "seen": now});
+}
+
 /// Adds to `day` what the session has spent since its last call. The day is
 /// built from these additions, not from session totals: a session outlives a
 /// day, and a cost lower than the last one means Claude Code started counting
@@ -30,9 +57,8 @@ pub fn tally(kept: &mut Value, event: &Value, day: &str, now: i64) {
     if spend["day"] != day {
         spend["day"] = json!(day);
         spend["total"] = json!(0.0);
-        // a session can be resumed weeks later: its last cost is kept a month
         if let Some(sessions) = spend["sessions"].as_object_mut() {
-            sessions.retain(|_, last| last["seen"].as_i64() > Some(now - 30 * 86_400));
+            sessions.retain(|_, last| last["seen"].as_i64() > Some(now - KEPT));
         }
     }
     let (Some(id), Some(cost)) = (

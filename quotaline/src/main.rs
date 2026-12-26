@@ -259,12 +259,14 @@ fn line() {
     // session ask the server. The lock file tells: where it can be created,
     // the store can be written
     let has_limits = limits::update(&mut kept, &event, now, lock.is_some());
+    if has_limits {
+        spend::subscribed(&mut kept, &event, now);
+    }
     // No subscription limits in the data of a session the store has never
     // seen with them: the session is billed by API key
-    let paid = !has_limits
-        && kept["sessions"]
-            .get(event["session_id"].as_str().unwrap_or(""))
-            .is_none();
+    let id = event["session_id"].as_str().unwrap_or("");
+    let paid =
+        !has_limits && kept["sessions"].get(id).is_none() && !spend::is_subscribed(&kept, id);
     if paid {
         let day = ZonedDateTime::now().date().to_string();
         spend::tally(&mut kept, &event, &day, now);
