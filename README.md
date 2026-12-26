@@ -233,8 +233,8 @@ A path in a reply, such as `src/main.rs` or `docs/plan.md:42`, becomes an
 underlined link if the file exists. Hover it for a card with the name, the size
 and how long ago it changed. For code and text the card also shows the first
 lines, or the lines around the one the path names. Files that usually hold
-secrets, such as `.env` and `.npmrc`, show no lines, while samples such as
-`.env.example` do.
+secrets, such as `.env`, `prod.env` and `.npmrc`, show no lines, while samples
+such as `.env.example` do.
 
 Where the terminal draws pictures ([see above](#image-preview)), the card of a
 picture shows the picture itself; on macOS it is read with `sips`, on Linux

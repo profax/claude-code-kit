@@ -34,11 +34,13 @@ const NAMES = new Set(['dockerfile', 'containerfile', 'makefile', 'gnumakefile',
 // Files that keep keys and passwords by convention, and the samples of them that keep none. A card
 // is seen by whoever sees the screen, and a recording keeps it.
 const SECRETS = new Set(['.npmrc', '.pypirc', '.netrc', '.git-credentials', '.pgpass'])
-const SAMPLES = /\.(example|sample|template|dist)$/
+// .env, .env.local, prod.env and direnv's .envrc.
+const ENV = /^\.env(rc$|[^a-z]|$)|\.env$/
+const SAMPLES = /(^|[._-])(example|sample|template|dist)(\.env)?$/
 
 /** Whether the file keeps secrets by its name. */
 function isSecret (name: string) {
-  return SECRETS.has(name) || ((name === '.env' || name.startsWith('.env.')) && !SAMPLES.test(name))
+  return SECRETS.has(name) || (ENV.test(name) && !SAMPLES.test(name))
 }
 
 /** Whether the file is code or text, by its name. An SVG is a picture, not text; a secret is neither. */

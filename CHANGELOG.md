@@ -3,6 +3,12 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.20 (unreleased)
+
+- **quick-peek**: the card no longer shows the lines of `prod.env`, `.envrc`
+  and other files named like them, which usually hold secrets. A click on one
+  shows it in the file manager, as for `.env`.
+
 ## 0.1.19 (2026-12-26)
 
 - **quotaline**: a subscription session left idle until its limits reset no
