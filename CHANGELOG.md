@@ -3,7 +3,7 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
-## 0.1.18 (unreleased)
+## 0.1.18 (2026-12-26)
 
 - **quick-peek**: a click on a path now does what the file is for. Code, text
   and scripts of your project open beside the conversation at the line the
