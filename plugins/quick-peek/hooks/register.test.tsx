@@ -675,32 +675,42 @@ test('a row drawn before the reply above it is drawn again with that reply\'s ca
   await w.clock.settle()
   expect(await cardRows(ui)).toMatchObject({ top: -8, bottom: 0 })
   expect(await copiesOf(below)).toEqual([])
-  // The drawings end: a second later there is no more of them.
+  // The drawings end: looking at the rows again, which draws those asked for, draws none.
   const drawn = [...drawings]
-  await w.clock.advance(1000)
+  for (let i = 0; i < 5; i++) {
+    await cardRows(ui)
+    await copiesOf(below)
+  }
   expect([...drawings]).toEqual(drawn)
-  expect(Math.max(...drawings.values())).toBeLessThan(8)
 })
 
-test('a row the engine has dropped without saying so, a card drawn over it, is not waited for', async ($, on) => {
+test('a drawing of a reply that moves no card asks for no other, the rows under it gone without a word or not', async ($, on) => {
+  // Each drawing asked for draws the reply again: one that asks each time would never end.
   const w = world(on)
-  let drawings = 0
-  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
-    drawings++
+  let asked = 0
+  on('ui.invalidate', ($, e, next) => {
+    asked++
     return next(e)
   })
   await startSession($)
-  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  const place = { text: 'Mira src/app.ts', isFirstOfReply: true, onScreen: { first: 0, last: 0, of: 1 } }
+  const ui = await shownAt($, 'a-1', place.text, place.onScreen)
   const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 19, of: 20 })
-  await w.clock.settle()
   expect(await copiesOf(below)).toEqual([20 + 1 - 1 - 8])
+  const drawAgain = async () => {
+    await ui.redraw(place)
+    await w.clock.settle()
+    const before = asked
+    for (let i = 0; i < 3; i++) await ui.redraw(place)
+    return asked - before
+  }
+  expect(await drawAgain()).toBe(0)
   await below.unmount()
   await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 19, of: 20 })
-  await w.clock.advance(1000)
+  // The card moves off the row that is gone, which is asked for once.
+  expect(asked).toBeGreaterThan(0)
+  expect(await drawAgain()).toBe(0)
   expect(await cardRows(ui)).toMatchObject({ top: -8, bottom: 0 })
-  const drawn = drawings
-  await w.clock.advance(5000)
-  expect(drawings).toBe(drawn)
 })
 
 test('after a /clear the rows that filled the screen are gone, and the card opens under the path', async ($, on) => {
