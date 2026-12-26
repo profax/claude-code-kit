@@ -636,13 +636,14 @@ test('a session starts without waiting for the list of plugins', async ($, on) =
   expect(w.runs).toContainEqual(['claude', 'plugin', 'list', '--json'])
 })
 
-test('on Windows a question that failed is asked again by the next click', async ($, on) => {
+test('a question that failed is asked again: the card says nothing of a click, and the click shows the file', async ($, on) => {
   const failing = ['powershell.exe']
   const w = world(on, { platform: 'windows', failing })
   await startSession($, WIN_ROOT)
-  expect((await clicked($, w, WIN_VIDEO, NARROW)).click).toEqual([['explorer.exe', '/select,', WIN_VIDEO]])
+  const altClick = [['explorer.exe', '/select,', WIN_VIDEO]]
+  expect(await clicked($, w, WIN_VIDEO, NARROW)).toEqual({ click: altClick, altClick, says: undefined })
   failing.pop()
-  expect((await clicked($, w, WIN_VIDEO, NARROW)).click).toEqual([['explorer.exe', WIN_VIDEO]])
+  expect(await clicked($, w, WIN_VIDEO, NARROW)).toEqual({ click: [['explorer.exe', WIN_VIDEO]], altClick, says: OPENS })
 })
 
 test('a click opens the path; an alt-click asks the file manager to select it', async ($, on) => {
