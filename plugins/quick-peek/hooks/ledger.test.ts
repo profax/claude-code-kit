@@ -91,3 +91,13 @@ test('the rows drawn after a reply are counted down to each one\'s foot, up to t
   expect(noted.after('r-1')).toEqual([{ id: 'd-1', rows: 1, foot: 1 }, { id: 'm-2', rows: 2, foot: 3 }, { id: 'r-2', rows: 8, foot: 11 }])
   expect(noted.note(row('m-2', 'UserMessage', { first: 0, last: 1, of: 2 }))).toBe(false)
 })
+
+test('the rows of a long transcript are gone over once for a reply, not once for each prompt', () => {
+  const noted = ledger()
+  for (let i = 0; i < 4000; i++) noted.note(row(`m-${i}`, i % 2 === 0 ? 'UserMessage' : 'AssistantMessage', null, `Prompt ${i}`))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 4, of: 5 }))
+  const startedAt = performance.now()
+  // As many replies as a screen holds, each drawn for every row that moves.
+  for (let i = 0; i < 100; i++) noted.placeOf('r-1', { above: 2, lines: 8, enough: 8 }, 0)
+  expect(performance.now() - startedAt).toBeLessThan(1000)
+})
