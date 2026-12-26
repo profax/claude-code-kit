@@ -3,6 +3,12 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.19 (unreleased)
+
+- **quotaline**: a subscription session left idle until its limits reset no
+  longer counts as billed by API key. Before, its cost showed as money spent,
+  and new sessions showed it as `today $12.74` until their first reply.
+
 ## 0.1.18 (2026-12-26)
 
 - **quick-peek**: a click on a path now does what the file is for. Code, text
