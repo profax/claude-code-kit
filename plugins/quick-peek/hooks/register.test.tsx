@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
-import { addressOf, forgetRoom, hasRoom } from './beside'
+import { addressOf, forgetRoom, hasRoom, isViewed } from './beside'
 import { excerptOf, isText } from './code'
 import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
@@ -1188,6 +1188,12 @@ test('beside an open view the paths still open in it; in a terminal made that na
   }
   forgetRoom()
   expect(hasRoom(83)).toBe(false)
+})
+
+test('every kind of picture the view shows opens in it, and no other', () => {
+  const stat = { kind: 'file' as const, size: 12 * 1024 * 1024, mtimeMs: 0, isLink: false }
+  const shown = ['a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.webp', 'A.WEBP', 'a.tiff', 'a.pdf'].filter(name => isViewed(`/project/${name}`, stat, ['/project']))
+  expect(shown).toEqual(['a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.webp', 'A.WEBP'])
 })
 
 test('an address keeps a space and a hash of the name apart from the line', () => {
