@@ -47,6 +47,11 @@ const MIN_TITLE_COLUMNS = 24
 // how far off the count of lines above them may be, and where their cards stand now.
 const ledger = new Ledger()
 const linked = new Map<string, { spots: Spot[]; slack: number; placed: string; cards: Card[]; copied: string }>()
+// By row, the cards of the replies above it that its latest drawing drew again, one text for each reply;
+// and the rows being drawn, each with the count of its latest drawing.
+const copies = new Map<string, Map<string, string>>()
+const drawing = new Map<string, number>()
+let drawings = 0
 // The hover group of each card, short: a group's name holds 64 characters at most.
 const scopes = new Map<string, string>()
 // The picture a window shows for each path drawn as a link.
@@ -67,6 +72,7 @@ function forget () {
   forgetRoom()
   ledger.clear()
   linked.clear()
+  copies.clear()
   scopes.clear()
   windows.clear()
   forgetWindow()
@@ -151,30 +157,66 @@ async function recount ($: Engine) {
 
 const reachOf = (requestId: string) => JSON.stringify(ledger.after(requestId))
 
+/** The cards of the reply `id` that lie over the rows drawn after it: by row, how far over its foot each ends. */
+function reachingFrom (id: string) {
+  const reaching = new Map<string, { card: Card; bottom: number }[]>()
+  const cards = linked.get(id)?.cards ?? []
+  for (const row of cards.length > 0 ? ledger.after(id) : []) {
+    const over = cards.flatMap(card => {
+      // A card under the transcript's last line lies under the rows drawn after the reply.
+      if (card.top === undefined || !card.isExact) return []
+      // From the path's line: the row's foot, and its top.
+      const bottom = card.below + 1 + row.foot
+      const top = bottom - row.rows
+      return card.top >= bottom || card.top + card.rows <= top ? [] : [{ card, bottom: bottom - card.top - card.rows }]
+    })
+    if (over.length > 0) reaching.set(row.id, over)
+  }
+  return reaching
+}
+
+/** What of `over` shows on the screen, but for the titles: a file's age in them changes every second. */
+const drawnAs = (over: { card: Card; bottom: number }[]) =>
+  JSON.stringify(over.map(({ card, bottom }) => [card.scope, bottom, card.rows, card.left, card.width, card.source, card.picture?.file]))
+
 /**
  * The cards of other replies that reach over the row `rowId`, drawn again by it: a row paints
  * over every card drawn before it, so the copy the latest row draws lies over all the text in its
- * place. Each copy stands against the row's foot.
+ * place. Each copy stands against the row's foot. Notes in `noted` what is drawn, by reply.
  */
-function copiesIn (ui: Ui, rowId: string) {
-  const copies: RenderElement[] = []
+function copiesIn (ui: Ui, rowId: string, noted: Map<string, string>) {
+  const boxes: RenderElement[] = []
   let sent = 0
-  for (const [id, reply] of linked) {
-    const foot = id === rowId ? undefined : ledger.after(id).find(row => row.id === rowId)
-    if (!foot) continue
-    for (const card of reply.cards) {
-      // A card under the transcript's last line lies under the rows drawn after the reply.
-      if (card.top === undefined || !card.isExact) continue
-      // From the path's line: the row's foot, and its top.
-      const bottom = card.below + 1 + foot.foot
-      const top = bottom - foot.rows
-      if (card.top >= bottom || card.top + card.rows <= top) continue
+  for (const id of linked.keys()) {
+    const over = reachingFrom(id).get(rowId)
+    if (!over) continue
+    noted.set(id, drawnAs(over))
+    for (const { card, bottom } of over) {
       sent += card.picture?.png?.length ?? 0
-      if (sent > SENT_CHARACTERS) return copies
-      copies.push(cardBox(ui, card, { bottom: bottom - card.top - card.rows, left: card.left }))
+      if (sent <= SENT_CHARACTERS) boxes.push(cardBox(ui, card, { bottom, left: card.left }))
     }
   }
-  return copies
+  return boxes
+}
+
+/**
+ * The reply `id` has been read and drawn: a row drawn before that has its cards missing or where they
+ * no longer are, and the rows are drawn again. A row still being drawn will see them where they are now.
+ * Asked once for each change: a row the engine has dropped without saying so is never drawn again.
+ */
+function redrawCopies ($: Engine, id: string) {
+  const reaching = reachingFrom(id)
+  let isAsking = false
+  for (const [rowId, noted] of copies) {
+    if (drawing.has(rowId) || !ledger.rows.get(rowId)?.onScreen) continue
+    const over = reaching.get(rowId)
+    const wanted = over && drawnAs(over)
+    if (noted.get(id) === wanted) continue
+    if (wanted === undefined) noted.delete(id)
+    else noted.set(id, wanted)
+    isAsking = true
+  }
+  if (isAsking) $.ui.invalidate('ui.render')
 }
 
 /**
@@ -497,10 +539,23 @@ export const register: Register = (on) => {
       void recount($).catch(() => undefined)
     }
     const ui = $.ui.resolve(e)
-    const drawn = await drawRow($, e, next)
-    const copies = copiesIn(ui, rowIdOf(e))
-    if (copies.length === 0) return drawn
+    const rowId = rowIdOf(e)
+    const count = ++drawings
+    drawing.set(rowId, count)
+    let drawn: RenderElement
+    let boxes: RenderElement[]
+    try {
+      drawn = await drawRow($, e, next)
+      const noted = new Map<string, string>()
+      boxes = copiesIn(ui, rowId, noted)
+      // An earlier drawing of the row, which the engine has replaced, may end after a later one.
+      if (drawing.get(rowId) === count) copies.set(rowId, noted)
+    } finally {
+      if (drawing.get(rowId) === count) drawing.delete(rowId)
+    }
+    if (e.component === 'AssistantMessage') redrawCopies($, e.requestId)
+    if (boxes.length === 0) return drawn
     const { Box } = ui
-    return <Box flexDirection="column">{drawn}{copies}</Box>
+    return <Box flexDirection="column">{drawn}{boxes}</Box>
   })
 }
