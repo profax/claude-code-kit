@@ -8,6 +8,7 @@ import { excerptOf, isText } from './code'
 import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
 import { EDGE } from './edge'
+import { WEBKIT } from './webkit'
 import { lineOf, pathOfSpan, pathsIn, resolve } from './paths'
 
 const VIDEO = '/Users/ana/videos/borrador.mp4'
@@ -72,6 +73,10 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     if (e.argv[0] === 'dbus-send' && e.argv.at(-1)!.startsWith('org.freedesktop.DBus.List')) {
       const isListed = !failing.includes('dbus-send') && e.argv.at(-1) === `org.freedesktop.DBus.${manager}`
       return { value: { exitCode: 0, stdout: `   array [\n      string "org.freedesktop.DBus"\n${isListed ? '      string "org.freedesktop.FileManager1"\n' : ''}   ]\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (e.argv.includes(WEBKIT)) {
+      runs.push(['webkit', ...e.argv.slice(5)])
+      return { value: { exitCode: failing.includes('webkit') ? 1 : 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     // What has a program is only asked: a line for each file, or for each extension on Windows.
     const pairs = e.argv[0] === 'osascript' ? e.argv.slice(5) : e.argv[0] === 'sh' && e.argv[2]!.includes('xdg-mime') ? e.argv.slice(4) : undefined
@@ -1088,8 +1093,26 @@ for (const platform of ['macos', 'linux'] as const) {
   })
 }
 
-test('in Ghostty the card of an HTML page shows the page as Quick Look draws it, not its code', async ($, on) => {
+test('in Ghostty the card of an HTML page shows the page 1280 pixels wide, as WebKit draws it, not its code', async ($, on) => {
   const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 1600] })
+  await startSession($)
+  const ui = await reply($, `Saved: \`${PAGE}\``)
+  await w.clock.settle()
+  const base = '/tmp/claude-501/quick-peek/s-1/1'
+  expect(w.runs).toContainEqual(['webkit', PAGE, `${base}.png`, base, '1280', '1600'])
+  expect(w.runs.filter(argv => argv[0] === 'qlmanage')).toEqual([])
+  expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { source: { file: `${base}.png` }, columns: 48, rows: 24 } })
+  expect(await ui.find({ type: 'Code' })).toBeUndefined()
+})
+
+test('a page is drawn with no script run and nothing loaded but files', () => {
+  expect(WEBKIT).toContain('allowsContentJavaScript = false')
+  expect(WEBKIT).toContain("{ trigger: { 'url-filter': '.*' }, action: { type: 'block' } }")
+  expect(WEBKIT).toContain("['file:', 'data:', 'about:']")
+})
+
+test('a page WebKit does not draw is drawn by Quick Look', async ($, on) => {
+  const w = world(on, { platform: 'macos', env: { TERM_PROGRAM: 'ghostty' }, pixels: [1600, 1600], failing: ['webkit'] })
   await startSession($)
   const ui = await reply($, `Saved: \`${PAGE}\``)
   await w.clock.settle()

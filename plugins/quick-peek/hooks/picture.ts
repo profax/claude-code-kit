@@ -1,8 +1,8 @@
 // A picture a reply names is shown on its card where the terminal draws pictures (Ghostty, kitty
 // and iTerm2, and tmux that passes them on): first written as a PNG no larger than a card needs, in the plugin's own temp folder, by
 // sips on macOS or by ImageMagick. A PDF shows its first page, written by sips on macOS or by
-// pdftoppm. An HTML page is shown as it looks: Quick Look draws it on macOS, and Chrome or Chromium
-// on Linux, neither with the network. On Windows and under WSL, whose terminal draws no pictures, a
+// pdftoppm. An HTML page is shown as it looks: WebKit draws it on macOS, or else Quick Look, and Chrome or Chromium
+// on Linux, none with the network. On Windows and under WSL, whose terminal draws no pictures, a
 // window by the pointer shows them, and Edge draws the page. Elsewhere, and until it is written, the card shows the name,
 // size and age, and a page's first lines.
 import type { EngineInterface, FsStat } from 'claude-code'
@@ -11,6 +11,7 @@ import { edgeCommand } from './edge'
 import { nameOf } from './paths'
 import { isCutOff, run, systemOf } from './system'
 import { graphicsOf } from './terminal'
+import { WEBKIT } from './webkit'
 
 type Engine = EngineInterface
 
@@ -163,6 +164,9 @@ async function writePage ($: Engine, path: string): Promise<Picture | null> {
   }
   const base = `${dir}/${name}`
   if (system === 'macos') {
+    const ran = await run($, ['osascript', '-l', 'JavaScript', '-e', WEBKIT, path, `${base}.png`, base, String(PAGE_SIDE), String(SIDE)], { timeoutMs: BROWSER_MS })
+    const picture = ran?.exitCode === 0 ? await pngAt($, `${base}.png`) : null
+    if (picture) return picture
     // Quick Look names the PNG after the page, so each page has a folder of its own.
     if ((await $.process.run(['mkdir', '-p', base])).exitCode !== 0) return null
     await $.process.run(['qlmanage', '-t', '-s', String(SIDE), '-o', base, path])

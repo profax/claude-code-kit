@@ -17,6 +17,9 @@ and both plugins.
   part. Such a file is now only shown in its folder.
 - **quick-peek**: over a picture too narrow for the whole title, the card says
   what a click does on one or two lines below the title.
+- **quick-peek**: on macOS, the card of an HTML page shows a page 1280 pixels
+  wide, as on Linux and Windows. Before, a page wider than 1024 was cut off on
+  the right.
 - **quick-peek** and **image-preview**: pictures also show in iTerm2 3.5 or
   later, and in tmux with the two settings the README names.
 - **quick-peek**: paths are underlined at all times, not only under the

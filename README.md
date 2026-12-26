@@ -245,9 +245,9 @@ about clicks is below the title, and details that don't fit are left out. The
 clicks work the same.
 
 In the same terminals an HTML page shows as a picture, drawn with no network
-access: anything it loads from the web is missing. On macOS Quick Look draws
-it and doesn't run scripts, so a page built by a script comes out empty. On
-Linux it takes Chrome or Chromium, which do run them. The card shows the
+access: anything it loads from the web is missing. On macOS the system's own
+WebKit draws it and doesn't run scripts, so a page built by a script comes out
+empty. On Linux it takes Chrome or Chromium, which do run them. The card shows the
 page's code until the picture is ready, when there is nothing to draw it with,
 and when the path names a line, as in `page.html:42`.
 
@@ -384,8 +384,8 @@ limits of any subscription login on the machine.
   `image-preview-popup-2.dll`, in the Windows temp folder.
 - `quick-peek` reads the size, the date and the lines its card shows of the
   files a reply names, except the lines of files that hold secrets. Where the
-  terminal draws pictures it runs `sips`, ImageMagick, `pdftoppm`, Quick Look
-  (`qlmanage`), Chrome or Chromium to write a picture, the first page of a PDF
+  terminal draws pictures it runs `sips`, ImageMagick, `pdftoppm`, WebKit
+  (through `osascript`) or Quick Look (`qlmanage`), Chrome or Chromium to write a picture, the first page of a PDF
   or an HTML page the reply names as a PNG of at most 1600 pixels a side, in
   the `quick-peek` folder of Claude Code's temp folder. On Windows and under
   WSL it runs PowerShell for the window by the pointer, whose helper it shares
