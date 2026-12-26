@@ -11,16 +11,17 @@ import { lineOf, pathOfFileUrl, pathOfSpan, pathsIn, resolve } from './paths'
 import type { Found } from './paths'
 import { isPage, isPicture, isWindowed, pictureAt, showingOf } from './picture'
 import type { Picture } from './picture'
+import { openings } from './opening'
 import { printable } from './printable'
 
 type Engine = EngineInterface
 
 /**
  * A path in a reply that leads somewhere: where, what is there, the line it names, the card's lines
- * or picture, or the file `window` a window by the pointer shows; `isAddress`, written as a `file:`
- * address; `isViewed`, Claude Code can show it beside the transcript.
+ * or picture, or the file `window` a window by the pointer shows; `isViewed`, Claude Code can show it
+ * beside the transcript; `isOpened`, else a click opens it in its program, unknown while the system is asked.
  */
-export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; window?: string; isAddress?: boolean; isViewed?: boolean }
+export type Target = { path: string; stat: FsStat; line?: number; code?: Excerpt; picture?: Picture; window?: string; isViewed?: boolean; isOpened?: boolean }
 export type DrawnItem = { marker: string; runs: Run[]; children: DrawnItem[]; gap: number }
 /**
  * A part of a reply: drawn by the engine's Markdown, or by the plugin with its paths as links. A
@@ -59,7 +60,7 @@ export function forgetPlans () {
 }
 
 /** What is at `path`, a file or a folder; null for nothing or anything else. */
-export async function statOf ($: Engine, path: string) {
+async function statOf ($: Engine, path: string) {
   const now = Date.now()
   const known = stats.get(path)
   if (known && now - known.at < (known.stat ? FOUND_MS : MISSING_MS)) return known.stat
@@ -111,7 +112,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
 
   // Windows names the home folder in USERPROFILE.
   const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
-  type Pending = { run: Run; found: { start: number; end: number; paths: string[]; line?: number; isAddress?: boolean }[] }
+  type Pending = { run: Run; found: { start: number; end: number; paths: string[]; line?: number }[] }
   const pending: Pending[] = []
   // A link to a `file:` address, or a code span that is one, names the path whole; another link none.
   const namedIn = (run: Run): Found[] => {
@@ -129,7 +130,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
       for (const { start, end, target, isAddress } of namedIn(run)) {
         const paths = [...new Set([cwd, root].flatMap(base => resolve(target, base, home) ?? []))]
         const line = isAddress ? undefined : lineOf(run.text.slice(start, end))
-        if (paths.length > 0) found.push({ start, end, paths, ...(line !== undefined && { line }), ...(isAddress && { isAddress }) })
+        if (paths.length > 0) found.push({ start, end, paths, ...(line !== undefined && { line }) })
       }
       const entry = { run, found }
       pending.push(entry)
@@ -153,7 +154,7 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
     runs.flatMap(({ run, found: named }) => {
       const kept = named.flatMap(({ paths: candidates, ...entry }) => {
         const path = candidates.find(candidate => found.has(candidate))
-        return path === undefined ? [] : [{ ...entry, link: targets.push({ path, stat: found.get(path)!, ...(entry.line !== undefined && { line: entry.line }), ...(entry.isAddress && { isAddress: true }) }) - 1 }]
+        return path === undefined ? [] : [{ ...entry, link: targets.push({ path, stat: found.get(path)!, ...(entry.line !== undefined && { line: entry.line }) }) - 1 }]
       })
       return link(run, kept)
     })
@@ -184,9 +185,17 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
   if (targets.length > 0) {
     const folders = await viewedFolders($, cwd, root).catch(() => undefined)
     if (folders === undefined) isWaiting = true
-    // An address is written to be opened in its program, not viewed.
-    else for (const target of targets) if (!target.isAddress && isViewed(target.path, target.stat, folders)) target.isViewed = true
+    else for (const target of targets) if (isViewed(target.path, target.line, target.stat, folders)) target.isViewed = true
   }
+  const ready = () => {
+    plans.delete(key)
+    $.ui.invalidate('ui.render')
+  }
+  // Asked for a viewed file too: a narrow terminal has no room for the view.
+  openings($, targets, ready).forEach((isOpened, i) => {
+    if (isOpened === undefined) isWaiting = true
+    else targets[i]!.isOpened = isOpened
+  })
   await Promise.all(targets.map(async target => {
     const code = await excerptAt($, target.path, target.stat, target.line)
     if (code) target.code = code
@@ -198,10 +207,6 @@ export async function planOf ($: Engine, reply: string): Promise<Plan | null> {
   const showing = targets.some(isShown) ? await showingOf($) : 'none'
   if (showing !== 'none') {
     const room = showing === 'bytes' ? Math.floor(SENT_BYTES / targets.filter(isShown).length) : undefined
-    const ready = () => {
-      plans.delete(key)
-      $.ui.invalidate('ui.render')
-    }
     for (const target of targets) {
       if (showing === 'window' && !isPage(target.path)) {
         if (isWindowed(target.path) && target.stat.kind === 'file') target.window = target.path

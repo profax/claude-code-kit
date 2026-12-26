@@ -15,9 +15,18 @@ const CONTEXT = 3
 const TAB = '  '
 const LINE_CHARS = 240
 
-const EXTENSIONS = new Set(('js mjs cjs jsx ts mts cts tsx json jsonc json5 jsonl html htm xhtml xml plist vue svelte astro ' +
-  'css scss sass less md markdown mdx py pyi rb go rs lua c h cpp cc cxx hpp cs java kt kts swift dart scala php m mm zig ' +
-  'sh bash zsh fish yml yaml toml ini cfg conf properties env sql txt text log csv tsv nix kdl service timer patch diff').split(' '))
+// Code and text no system runs: a click may open these in their program.
+const PLAIN = new Set(('ts mts cts tsx json jsonc json5 jsonl html htm xhtml plist vue svelte astro ' +
+  'css scss sass less md markdown mdx pyi go rs c h cpp cc cxx hpp cs java kt kts swift dart scala m mm zig ' +
+  'yml yaml toml ini cfg conf properties sql txt text log csv tsv nix kdl timer patch diff').split(' '))
+// Text a click must not open. Some system runs a script opened by its name (Windows a .js, macOS a
+// .command, Adobe's script editor a .jsx), macOS takes a .service for a program, Word opens a document with
+// macros saved as .xml, and an .env may hold secrets.
+const GUARDED = new Set('js jsx xml mjs cjs py rb php lua sh bash zsh fish service env'.split(' '))
+// The rest of what a click opens. Not here since they may carry macros: .doc, .xls, .ppt and .rtf, whose
+// names don't tell, .docm and its like, and OpenDocument files. Not .key, a slide show or a secret.
+const DOCUMENTS = new Set(('png jpg jpeg gif webp bmp tif tiff heic heif avif svg ico pdf docx xlsx pptx ' +
+  'mp4 m4v mov mkv webm avi wmv mpg mpeg mp3 m4a aac wav flac ogg oga opus aif aiff wma').split(' '))
 const NAMES = new Set(['dockerfile', 'containerfile', 'makefile', 'gnumakefile', 'gemfile', 'rakefile', '.bashrc', '.zshrc',
   '.profile', '.gitignore', '.dockerignore', '.npmignore', '.prettierignore', '.gitattributes', '.editorconfig', '.npmrc',
   '.nvmrc', 'license', 'codeowners', 'procfile'])
@@ -26,12 +35,6 @@ const NAMES = new Set(['dockerfile', 'containerfile', 'makefile', 'gnumakefile',
 // is seen by whoever sees the screen, and a recording keeps it.
 const SECRETS = new Set(['.npmrc', '.pypirc', '.netrc', '.git-credentials', '.pgpass'])
 const SAMPLES = /\.(example|sample|template|dist)$/
-
-// What the system runs, rather than opens in a program, when asked to open it: an Alt-click on
-// such a file shows it in its folder.
-const RUNNABLE = new Set(('app command tool terminal workflow action scpt scptd applescript osax prefpane pkg mpkg dmg ' +
-  'sh bash zsh fish csh ksh tcsh py pyw pyz pl rb php js jse vbs vbe wsf wsh ps1 psm1 bat cmd com exe msi msp msix ' +
-  'appx appxbundle scr cpl hta jar lnk url reg pif inf application desktop appimage run bin deb rpm snap flatpakref').split(' '))
 
 /** Whether the file keeps secrets by its name. */
 function isSecret (name: string) {
@@ -44,19 +47,26 @@ export function isText (path: string) {
   if (isSecret(name)) return false
   if (NAMES.has(name) || name.startsWith('.env') || name.startsWith('dockerfile.') || name.endsWith('.dockerfile')) return true
   const dot = name.lastIndexOf('.')
-  return dot > 0 && EXTENSIONS.has(name.slice(dot + 1))
+  return dot > 0 && (PLAIN.has(name.slice(dot + 1)) || GUARDED.has(name.slice(dot + 1)))
+}
+
+/** Whether the file is, by its name, code or text that no system takes for a program. */
+export function isPlainText (path: string) {
+  const name = nameOf(path).toLowerCase()
+  if (isSecret(name)) return false
+  const dot = name.lastIndexOf('.')
+  return NAMES.has(name) || (dot > 0 && PLAIN.has(name.slice(dot + 1)))
 }
 
 /**
- * Whether opening the path may run it: a program or a script by its name (a macOS app is a
- * folder), or a file with no extension that is not known text (a program built on macOS or Linux
- * has none, and macOS runs it in the Terminal).
+ * Whether the file is of a kind that is no program, by its name: what is not on the lists isn't. A colon
+ * in a Windows name names a stream of another file.
  */
-export function isRunnable (path: string, kind: FsStat['kind'] | undefined) {
+export function isOpenable (path: string) {
   const name = nameOf(path).toLowerCase()
+  if (/^(?:[a-z]:|\\\\)/i.test(path) && name.includes(':')) return false
   const dot = name.lastIndexOf('.')
-  if (dot <= 0) return kind !== 'dir' && !isText(path) && !isSecret(name)
-  return RUNNABLE.has(name.slice(dot + 1))
+  return isPlainText(path) || (dot > 0 && DOCUMENTS.has(name.slice(dot + 1)))
 }
 
 /**

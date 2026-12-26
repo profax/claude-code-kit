@@ -1,6 +1,6 @@
 // A part of a path in a reply: always underlined, since the engine draws every code span in the same
-// color and only the line tells a link from a command. On a click it tells the hooks module to show
-// the path in the file manager (with Alt, to open it; the other way round for a `file:` address).
+// color and only the line tells a link from a command. On a click it tells the hooks module to open
+// the path, or with Alt to show it in the file manager.
 // The card by the path is the terminal's own doing, with no hook involved. Where a window shows the
 // file's picture, it also tells when the pointer comes and goes.
 import type { ClientModule } from 'claude-code'
@@ -8,9 +8,9 @@ import type { ClientModule } from 'claude-code'
 const REPEAT_MS = 50
 
 /**
- * The part of the path, the whole path and the line it names, and the style of the text around it.
+ * The part of the path, the whole path, and the style of the text around it.
  */
-type Props = { label: string; path: string; line?: number; isAddress?: boolean; isWindowed?: boolean; bold?: boolean; italic?: boolean; strike?: boolean }
+type Props = { label: string; path: string; isWindowed?: boolean; bold?: boolean; italic?: boolean; strike?: boolean }
 
 const Link: ClientModule<Props, { isPressed?: boolean; isOver?: boolean }> = (props, surface) => {
   surface.onPointer(event => {
@@ -23,7 +23,7 @@ const Link: ClientModule<Props, { isPressed?: boolean; isOver?: boolean }> = (pr
       // An area not laid out yet (0 by 0) says nothing of where the pointer is.
       const isInside = surface.columns === 0 || (event.x >= 0 && event.y >= 0 && event.x < surface.columns && event.y < surface.rows)
       if (surface.state?.isPressed && isInside) {
-        surface.post({ path: props.path, ...(props.line !== undefined && { line: props.line }), isClicked: true, ...(event.alt && { isAlt: true }), ...(props.isAddress && { isAddress: true }) })
+        surface.post({ path: props.path, isClicked: true, ...(event.alt && { isAlt: true }) })
       }
       surface.setState({ ...surface.state, isPressed: false })
       return

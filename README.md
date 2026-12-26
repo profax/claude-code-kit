@@ -233,7 +233,7 @@ picture shows the picture itself; on macOS it is read with `sips`, on Linux
 with ImageMagick. A PDF shows its first page, read with `sips` on macOS and
 with `pdftoppm` from Poppler on Linux; without `pdftoppm` the card has no page.
 A card with a picture is as wide as the picture, so over a narrow one the name
-is cut short and the age left out.
+is cut short, and the age and what a click does are left out.
 
 In the same terminals an HTML page shows as a picture, drawn with no network
 access: anything it loads from the web is missing. On macOS Quick Look draws
@@ -247,24 +247,27 @@ On Windows and under WSL the picture opens in a window by the pointer, as in
 preview there, and over SSH no window opens. In any other terminal the card
 has no pictures, and an HTML page shows its code.
 
-What a click does depends on the path:
+What a click does depends on the file:
 
-| Path | Click | Alt-click |
-| --- | --- | --- |
-| File in your project | opens beside the conversation, at the line the path names | shows in the file manager (exceptions below) |
-| Any other file or folder | shows in the file manager | opens in its default program |
-| `file://` address | opens in its default program | shows in the file manager |
+| File | Click |
+| --- | --- |
+| Code, a script or text in your project | opens beside the conversation, at the line the path names |
+| HTML page | opens in your browser; in your project, `page.html:42` opens the code beside the conversation, at that line |
+| Picture, PDF, `.docx`, `.xlsx`, `.pptx`, video or audio | opens in its default program |
+| Code or text outside your project | opens in its default program |
+| Folder, archive, program, script outside your project, file with secrets, any other type | shows in the file manager |
 
-The file manager is Finder, Explorer or the one your Linux desktop uses.
+Alt-click (Option-click on a Mac) shows any of these in the file manager, with
+a few exceptions below. The card tells you what a click will do. The file
+manager is Finder, Explorer or the one your Linux desktop uses. If a file has no
+default program, a plain click shows it in the file manager too.
 
 Claude Code itself shows the file beside the conversation, from version
 2.1.335 on, in a project under Git. The terminal must be at least 110 columns
 wide, and VS Code's own terminal doesn't work for this. The file must be in the
-project folder: code or text of a common type up to 1 MB, or a PNG, JPEG,
-GIF or WebP picture. A project file that doesn't meet these conditions works
-like any other file, and so does one that holds secrets, such as `.env`. On Windows
-without WSL no file opens beside the conversation, and under WSL pictures and
-HTML pages that have a window by the pointer don't either.
+project folder, of a common code or text type and no larger than 1 MB. A project
+file that doesn't meet these conditions works like a file outside your project.
+On Windows without WSL no file opens beside the conversation.
 
 Under WSL, Alt-click does nothing on a file that opens beside the conversation,
 and the card doesn't mention it. To show the file in Explorer, run this in the
@@ -281,13 +284,26 @@ your file manager supports the D-Bus interface `org.freedesktop.FileManager1`,
 as Nautilus does. If it doesn't, the card leaves Alt-click out. To open the
 file's folder, run `xdg-open` with the path to the folder.
 
-A program or a script, such as an `.exe`, a `.command` or a file with no
-extension, is never run: where a click would open it in its default program,
-it is shown in its folder.
+Clicking a path never starts a program or a script, whatever the file is
+called. `report.pdf.exe` shows in the file manager, and so does a symbolic link
+to a program. Some usually harmless files show there too, unless they open
+beside the conversation:
 
-A `file://` address to a file that exists is a link too, written bare, in
-angle brackets or under link text. A click on one opens the file, such as a
-page in your browser. Web addresses stay links, as Claude Code draws them.
+- files that can contain macros: `.doc`, `.xls`, `.ppt`, `.rtf`, `.xml`,
+  OpenDocument files such as `.odt`, and macro-enabled types such as `.docm`;
+- on macOS, a Finder alias, and a file set to open in a different app than other
+  files of its type;
+- on macOS and Linux, a text file marked as executable;
+- on Linux, a file whose default program runs in a terminal, such as Vim;
+- on Windows and under WSL, a file with a comma or a percent sign in its path.
+
+An HTML page opened in your browser does run its own scripts, as usual. To see
+the code of a page in your project instead, click a path with a line, such as
+`page.html:1`.
+
+A `file://` address also becomes a link if the file exists, whether it's a bare
+address, in angle brackets or behind link text. Clicking it works the same way.
+Web links stay the way Claude Code draws them.
 
 ## quotaline
 
@@ -364,10 +380,10 @@ limits of any subscription login on the machine.
   or an HTML page the reply names as a PNG of at most 1600 pixels a side, in
   the `quick-peek` folder of Claude Code's temp folder. On Windows and under
   WSL it runs PowerShell for the window by the pointer, whose helper it shares
-  with `image-preview`, and Edge to write an HTML page as a PNG there. On a
-  click it runs the file manager. On an Alt-click it opens the file with its
-  default program; a program or a script it shows in the file manager instead.
-  A `file://` address works the other way round. For a file that opens
+  with `image-preview`, and Edge to write an HTML page as a PNG there. To learn
+  whether a file has a default program, it asks the system with `osascript` on
+  macOS, `xdg-mime` and `gio` on Linux, and PowerShell on Windows and under WSL.
+  On a click it starts that program or the file manager. For a file that opens
   beside the conversation, Claude Code itself reads the file and handles the
   clicks. On Linux the plugin runs `dbus-send` to check for a file manager that
   supports `org.freedesktop.FileManager1`, so the card mentions Alt-click only
@@ -381,8 +397,9 @@ The plugins send nothing over the network. When a plugin can't do part of
 its work (quick-peek can't read a reply, image-preview can't read the prompt
 box or open its window), it does without that part and writes the cause to
 the Claude Code debug log, which `claude --debug` turns on. An image that
-can't be read shows the reason on its card. A click that can't start the
-viewer or the file manager does nothing.
+can't be read shows the reason on its card. If the viewer or the
+default program can't open a file, the file manager shows it; if that can't
+start either, the click does nothing.
 
 ## Updates
 

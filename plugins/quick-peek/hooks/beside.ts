@@ -4,7 +4,7 @@
 import type { EngineInterface, FsStat } from 'claude-code'
 
 import { isText } from './code'
-import { nameOf } from './paths'
+import { isPage } from './picture'
 import { run } from './system'
 import type { System } from './system'
 
@@ -14,9 +14,8 @@ type Engine = EngineInterface
 const SINCE = [2, 1, 335]
 // The narrowest terminal the view opens in.
 const MIN_COLUMNS = 110
-// The view refuses a text file of 2 MB and shows one of 780 KB.
+// The view refuses a file of 2 MB and shows one of 780 KB.
 const TEXT_BYTES = 1024 * 1024
-const PICTURES = /\.(?:png|jpe?g|gif|webp)$/i
 
 function isSince (version: string) {
   const found = version.split(/[.-]/).slice(0, 3).map(Number)
@@ -35,11 +34,15 @@ export async function viewedFolders ($: Engine, cwd: string, root: string): Prom
   return repo !== null && program !== 'vscode' && isSince(version) ? [cwd, root] : []
 }
 
-/** Whether the view shows the file at `path`, given the folders `viewedFolders` named. */
-export function isViewed (path: string, stat: FsStat, folders: string[]) {
+/**
+ * Whether a click shows the file at `path` in the view, given the folders `viewedFolders` named: code and
+ * text it does. Of a picture the view has only the name and size, and a page is wanted as it looks, but
+ * for one named with a `line`.
+ */
+export function isViewed (path: string, line: number | undefined, stat: FsStat, folders: string[]) {
   if (folders.length === 0 || stat.kind !== 'file') return false
   if (!folders.every(folder => path.startsWith(folder.endsWith('/') ? folder : `${folder}/`))) return false
-  return PICTURES.test(nameOf(path)) || (isText(path) && stat.size <= TEXT_BYTES)
+  return isText(path) && stat.size <= TEXT_BYTES && (line !== undefined || !isPage(path))
 }
 
 /** The address of a file's `line` that the engine opens the view at. */

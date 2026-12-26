@@ -1,18 +1,18 @@
 // The paths in a reply become links: under the pointer the terminal shows a card by the path (name,
-// size, age, and for code its first lines), and a click shows a project's file beside the transcript, with
-// Alt in the file manager. Any other path a click shows in the file manager, and with Alt opens,
-// unless it is a program or a script; a `file:` address the other way round. Terminal only. Based on quick-peek from
-// better-claude (MIT, ../LICENSE).
+// size, age, and for code its first lines), and a click shows what the file is for: a project's code
+// beside the transcript, a page, a picture or a document in its program. What may be a program, a folder
+// and a file with no program for it a click shows in the file manager, and an Alt-click any path.
+// Terminal only. Based on quick-peek from better-claude (MIT, ../LICENSE).
 import type { Elements, EngineInterface, Register, RenderElement } from 'claude-code'
 
 import { addressOf, forgetManager, forgetRoom, hasRoom, isAltAnswered } from './beside'
-import { isRunnable } from './code'
 import { checkConflicts } from './conflicts'
 import { widthOf, wrap } from './markdown'
 import type { Row } from './markdown'
+import { forgetOpeners, openerOf } from './opening'
 import { nameOf } from './paths'
 import { fit, forgetPictures } from './picture'
-import { forgetPlans, planOf, statOf } from './plan'
+import { forgetPlans, planOf } from './plan'
 import type { DrawnItem, Measured, Plan, Target } from './plan'
 import { closeWindow, forgetWindow, openWindow } from './popup'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
@@ -94,6 +94,9 @@ function shortened (name: string, room: number) {
   return `${head}…${tail}`
 }
 
+// What Alt-click does with any path, and a click with what it does not open.
+const SHOWN = 'show in file manager'
+
 /**
  * A card's title. Over a picture `columns` wide it is no wider than the picture, so the card has no
  * empty side: it drops what a click does, then the file's age, then the middle of a long name.
@@ -104,7 +107,10 @@ function titleOf (target: Target, isBeside: boolean, isAnswered: boolean, column
   const what = target.stat.kind === 'dir' ? 'folder' : sizeOf(target.stat.size)
   const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
   const age = ago(target.stat.mtimeMs)
-  const clicks = isBeside ? [...(isAnswered ? ['click: open beside, Alt-click: show in file manager'] : []), 'click: open beside'] : ['click: show in file manager']
+  // Nothing of a click while the system is asked whether it has a program for the file.
+  const clicks = isBeside ? [...(isAnswered ? [`click: open beside, Alt-click: ${SHOWN}`] : []), 'click: open beside']
+    : target.isOpened === undefined ? []
+      : target.isOpened ? [`click: open, Alt-click: ${SHOWN}`, 'click: open'] : [`click: ${SHOWN}`]
   const fitting = [...clicks.map(click => titled(name, what, age, click)), titled(name, what, age)].find(title => widthOf(title) <= columns)
   if (fitting !== undefined) return fitting
   const short = titled(name, what)
@@ -310,7 +316,7 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           parts.set(run.link, part + 1)
           const target = targets[run.link]!
           if (target.window !== undefined) windows.set(target.path, target.window)
-          const props = { label: run.text, path: target.path, ...(target.line !== undefined && { line: target.line }), ...(target.isAddress && { isAddress: true }), ...(target.window !== undefined && { isWindowed: true }), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
+          const props = { label: run.text, path: target.path, ...(target.window !== undefined && { isWindowed: true }), ...(bold && { bold }), ...(italic && { italic }), ...(strike && { strike }) }
           // The terminal opens the card itself while the pointer is on the path, moved left far
           // enough to end inside the reply. A card that does not fit the screen it shifts whole,
           // onto the path itself: so `placeOf` picks where the card goes.
@@ -327,7 +333,7 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           const isSent = layout.sent + (png?.length ?? 0) <= SENT_CHARACTERS
           const picture = cells && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...cells } : undefined
           if (picture) layout.sent += png?.length ?? 0
-          const isBeside = layout.hasRoom && target.isViewed === true && target.window === undefined
+          const isBeside = layout.hasRoom && target.isViewed === true
           const title = titleOf(target, isBeside, layout.isAltAnswered, picture?.columns)
           const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
@@ -486,11 +492,11 @@ function swap (drawn: RenderElement, mine: RenderElement): RenderElement {
   return isSwapped ? out : mine
 }
 
-/** Opens the path when `isOpen`, unless it is a program or a script, else shows it in the file manager. */
-async function reveal ($: Engine, path: string, isOpen: boolean) {
-  // A program or a script is shown, not run: a reply may name one Claude has not been asked for.
-  const isOpening = isOpen && !isRunnable(path, (await statOf($, path))?.kind)
-  await show($, path, !isOpening)
+/** Opens the path where a click opens it and Alt is not held, else shows it in the file manager. */
+async function reveal ($: Engine, path: string, isAlt: boolean) {
+  // Asked as the file is now, not as it was when its card was drawn.
+  const opener = isAlt ? undefined : await openerOf($, path)
+  await show($, path, opener === undefined, opener)
 }
 
 export const register: Register = (on) => {
@@ -508,6 +514,7 @@ export const register: Register = (on) => {
     forgetManager()
     const result = await next(e)
     forgetPlans()
+    forgetOpeners()
     forgetPictures()
     // Not awaited: the list of plugins takes a second, and the session must not wait for it.
     if (e.isInteractive) void checkConflicts($)
@@ -517,7 +524,7 @@ export const register: Register = (on) => {
   on('ui.message', async ($, e, next) => {
     const result = await next(e)
     if (!e.element.startsWith('path:')) return result
-    const data = e.data as { path?: unknown; isOver?: unknown; isClicked?: unknown; isAlt?: unknown; isAddress?: unknown } | null
+    const data = e.data as { path?: unknown; isOver?: unknown; isClicked?: unknown; isAlt?: unknown } | null
     if (typeof data?.path === 'string' && typeof data.isOver === 'boolean') {
       const target = `${e.requestId}/${e.element}`
       const file = windows.get(data.path)
@@ -527,8 +534,8 @@ export const register: Register = (on) => {
     }
     // A window left open would lie over the program the click opens.
     if (data?.isClicked === true) closeWindow()
-    // An address is written to be opened: a click opens it, an alt-click shows it.
-    if (typeof data?.path === 'string' && data.isClicked === true) void reveal($, data.path, (data.isAlt === true) !== (data.isAddress === true))
+    // A module unloaded meanwhile ends the wait: the click is lost with it.
+    if (typeof data?.path === 'string' && data.isClicked === true) void reveal($, data.path, data.isAlt === true).catch(() => undefined)
     return result
   })
 

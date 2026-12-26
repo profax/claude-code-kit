@@ -12,8 +12,8 @@ latest one once a day, sends nothing of yours with that, and replaces itself
 only with a newer release that came over HTTPS and matches its checksum. The
 plugins run programs on your machine, with paths taken
 from the conversation: to read an image, to open it in the system viewer, to
-show a file in the file manager, and on Alt-click to open a file with its
-default program, which runs the file if it is a program.
+show a file in the file manager, and to open a file with its default program
+if its type can't be a program.
 These count as vulnerabilities:
 
 - the token, or anything derived from it, written to a file or a log, or sent
@@ -24,7 +24,9 @@ These count as vulnerabilities:
 - `quotaline --setup` changing anything in the settings file other than
   `statusLine`, or losing the file's contents;
 - text in a prompt, a reply or a file name that makes a plugin run a program
-  or open a path other than the one shown.
+  or open a path other than the one shown;
+- a click on a path in a reply that runs the file it names, or a file that a
+  link leads to.
 
 ## Reporting a vulnerability
 

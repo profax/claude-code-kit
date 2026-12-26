@@ -3,6 +3,8 @@
 // copies the same.
 import type { EngineInterface } from 'claude-code'
 
+import { powershell } from './window'
+
 type Engine = EngineInterface
 
 export type System = 'linux' | 'macos' | 'windows' | 'wsl'
@@ -56,30 +58,64 @@ export function forgetSystem () {
   known = undefined
 }
 
+// Explorer cuts its command line at commas and puts in variables, inside a path too: a click on
+// `setup.cmd,notes.txt` runs `setup.cmd`. Such a path goes to it in quotes, which only PowerShell can put
+// around a part of an argument, and is never opened.
+const CUT = /[,%"]/
+
+/** Whether Explorer would take the Windows path for another. */
+export const isCutByExplorer = (path: string) => CUT.test(path)
+
+const SELECT = `Start-Process explorer.exe -ArgumentList ('/select,"' + $env:EXPLORER_PATH + '"')`
+
+/** Shows a Windows path in Explorer: opened when `isOpening`, else selected in its folder. */
+async function showInExplorer ($: Engine, path: string, isOpening: boolean) {
+  if (isCutByExplorer(path)) {
+    const { argv, env } = powershell(SELECT, { EXPLORER_PATH: path }, [], await $.env.get('WSLENV'))
+    await run($, argv, { env })
+    return
+  }
+  // Explorer takes the path as an argument of its own after `/select,`: quoted in one with it,
+  // it opens the Documents folder instead.
+  await run($, isOpening ? ['explorer.exe', path] : ['explorer.exe', '/select,', path])
+}
+
+// On a Linux desktop it doesn't know, `xdg-open` runs until the program it opened is closed, and a run's
+// time limit would end both. Left on its own, it is watched for two seconds, for how it failed.
+const LEFT = `nohup "$@" >/dev/null 2>&1 &
+i=0
+while [ $i -lt 20 ]; do
+  kill -0 $! 2>/dev/null || { wait $!; exit; }
+  sleep 0.1
+  i=$((i + 1))
+done`
+
 /**
- * Opens `path` in the system's own program for it, or with `isSelecting` shows it selected in the
- * file manager: Explorer on Windows and under WSL, Finder on macOS, and on Linux the manager that
- * answers FileManager1 (Nautilus) or, where none does, the path's folder opened. A program that
- * fails or is missing is left at that.
+ * Opens `path` in the system's own program for it (on Linux by `opener`, a command), or with
+ * `isSelecting` shows it selected in the file manager: Explorer on Windows and under WSL, Finder on macOS,
+ * and on Linux the manager that answers FileManager1 (Nautilus) or, where none does, the path's folder
+ * opened. A path that can't be opened, as with no program for it, is shown in the file manager. Explorer
+ * doesn't tell: with no program for a file it asks the user for one. A file manager that fails or is
+ * missing is left at that.
  */
-export async function show ($: Engine, path: string, isSelecting: boolean) {
+export async function show ($: Engine, path: string, isSelecting: boolean, opener = ['xdg-open']) {
   const system = await systemOf($)
   if (system === 'windows' || system === 'wsl') {
     const shown = system === 'wsl' ? (await run($, ['wslpath', '-w', path]))?.stdout.trim() : path
-    // Explorer takes the path as an argument of its own after `/select,`: quoted in one with it,
-    // it opens the Documents folder instead.
-    if (shown) await run($, isSelecting ? ['explorer.exe', '/select,', shown] : ['explorer.exe', shown])
+    if (shown) await showInExplorer($, shown, !isSelecting)
     return
+  }
+  const open = (argv: string[]) => run($, ['sh', '-c', LEFT, 'sh', ...argv])
+  if (!isSelecting) {
+    const opened = await (system === 'macos' ? run($, ['open', path]) : open([...opener, path]))
+    // One that didn't answer in time may still open it.
+    if (opened === undefined || opened.exitCode === 0) return
   }
   if (system === 'macos') {
-    await run($, isSelecting ? ['open', '-R', path] : ['open', path])
-    return
-  }
-  if (!isSelecting) {
-    await run($, ['xdg-open', path])
+    await run($, ['open', '-R', path])
     return
   }
   const uri = `file://${path.split('/').map(encodeURIComponent).join('/')}`
   const shown = await run($, ['dbus-send', '--session', '--print-reply', '--dest=org.freedesktop.FileManager1', '/org/freedesktop/FileManager1', 'org.freedesktop.FileManager1.ShowItems', `array:string:${uri}`, 'string:'])
-  if (shown?.exitCode !== 0) await run($, ['xdg-open', path.slice(0, path.lastIndexOf('/')) || '/'])
+  if (shown?.exitCode !== 0) await open(['xdg-open', path.slice(0, path.lastIndexOf('/')) || '/'])
 }

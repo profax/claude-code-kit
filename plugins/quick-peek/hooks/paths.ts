@@ -5,7 +5,7 @@
 
 /**
  * A path a text names: where it starts and ends in the text, and the path itself, `:line` cut;
- * `isAddress`, named by a `file:` address, which is written to be opened.
+ * `isAddress`, named by a `file:` address, which names no line.
  */
 export type Found = { start: number; end: number; target: string; isAddress?: boolean }
 
