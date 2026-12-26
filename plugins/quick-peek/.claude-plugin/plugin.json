@@ -17,5 +17,6 @@
   ],
   "engines": {
     "claude-code": ">=2.1.325"
-  }
+  },
+  "types": "./types/index.d.ts"
 }

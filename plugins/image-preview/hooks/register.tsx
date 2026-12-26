@@ -675,13 +675,18 @@ async function track ($: Engine, text: string) {
   for (const id of ids) void load($, id)
 }
 
+/** Says that this plugin loaded, so that the kit's other one doesn't ask for it. Never throws. */
+async function sayLoaded ($: Engine) {
+  await $.state.set({ plugin: 'image-preview', key: 'isLoaded' }, true).catch(() => undefined)
+}
+
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     poll?.cancel()
     poll = undefined
     const result = await next(e)
     // Not awaited: the list of plugins takes a second, and the session must not wait for it.
-    if (e.isInteractive) void checkConflicts($)
+    if (e.isInteractive) void sayLoaded($).then(() => checkConflicts($))
     const [sshConnection, sshTty] = await Promise.all([$.env.get('SSH_CONNECTION'), $.env.get('SSH_TTY')])
     forgetSystem()
     detecting = undefined

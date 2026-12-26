@@ -23,6 +23,8 @@ declare module 'claude-code' {
       shown: Shown | null
       /** Whether a transcript row, by its id in the ledger, holds the card: so only the rows it leaves and joins draw again. */
       hosting: StateFamily<boolean>
+      /** Set once this plugin loads, for the kit's quick-peek to read. */
+      isLoaded: boolean
     }
   }
 }
