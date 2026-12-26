@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement } from 'claude-code'
 
-import { addressOf, forgetRoom, hasRoom, isViewed } from './beside'
+import { addressOf, forgetRoom, hasRoom } from './beside'
 import { excerptOf, isText } from './code'
 import { forgetConflicts } from './conflicts'
 import { blocks, inline, items, wrap } from './markdown'
@@ -37,8 +37,10 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * are there, the programs it runs (those in `failing` exit 1, and `uname` gives no answer), the size in `pixels` of every picture
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
  * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
+ * More `files` are there, each with the path it leads to, a folder where that ends in a slash. The system has a
+ * program for every file but those whose names end in one of `without`; on Linux it is started by `opener`.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames' }: { version?: string; isRepo?: boolean; manager?: 'ListNames' | 'ListActivatableNames' | 'none'; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames', files = {}, without = [], opener = 'xdg-open' }: { manager?: 'ListNames' | 'ListActivatableNames' | 'none'; files?: Record<string, string>; without?: string[]; opener?: string; version?: string; isRepo?: boolean; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -46,6 +48,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   const there: Record<string, 'file' | 'dir'> = isWindows
     ? { [WIN_VIDEO]: 'file', [WIN_README]: 'file', [WIN_SOURCE]: 'file', [WIN_SETUP]: 'file', [WIN_PHOTO]: 'file', [WIN_PAGE]: 'file' }
     : { [VIDEO]: 'file', [FOLDER]: 'dir', [README]: 'file', [SOURCE]: 'file', [SCRIPT]: 'file', [BINARY]: 'file', [ENV]: 'file', [PHOTO]: 'file', [LONG_PHOTO]: 'file', [PAPER]: 'file', [PAGE]: 'file' }
+  for (const [path, real] of Object.entries(files)) there[path] = real.endsWith('/') ? 'dir' : 'file'
   const root = isWindows ? WIN_ROOT : '/project/app'
   const runs: string[][] = []
   const runEnvs: Record<string, string>[] = []
@@ -70,6 +73,20 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       const isListed = !failing.includes('dbus-send') && e.argv.at(-1) === `org.freedesktop.DBus.${manager}`
       return { value: { exitCode: 0, stdout: `   array [\n      string "org.freedesktop.DBus"\n${isListed ? '      string "org.freedesktop.FileManager1"\n' : ''}   ]\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    // What has a program is only asked: a line for each file, or for each extension on Windows.
+    const pairs = e.argv[0] === 'osascript' ? e.argv.slice(5) : e.argv[0] === 'sh' && e.argv[2]!.includes('xdg-mime') ? e.argv.slice(4) : undefined
+    const extensions = e.init?.env?.QUICK_PEEK_EXTENSIONS
+    if (pairs || extensions !== undefined) {
+      const names = pairs ? pairs.filter((_, i) => i % 2 === 1) : extensions!.split(' ')
+      const program = !pairs ? 'explorer.exe' : platform === 'macos' ? 'open' : opener
+      const lines = names.map(name => (without.some(end => name.endsWith(end)) ? '-' : program))
+      return { value: { exitCode: 0, stdout: `${lines.join('\n')}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    // On Linux a shell leaves a program on its own: the command after the script is what counts.
+    if (e.argv[0] === 'sh' && e.argv[2]!.includes('nohup')) {
+      runs.push(e.argv.slice(4))
+      return { value: { exitCode: failing.includes(e.argv[4]!) ? 1 : 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     // The list of plugins only tells the plugin what is installed.
     if (e.argv.join(' ') !== 'claude plugin list --json') {
       runs.push([...e.argv])
@@ -86,7 +103,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
     const kind = platform === 'macos' && path === '/System/Library/CoreServices' ? 'dir' : there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
-    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: false } }
+    return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path === PAGE || path === WIN_PAGE ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: (files[path] ?? path) !== path, realPath: files[path] ?? path } }
   })
   on('fs.read', ($, e) => {
     const path = asked(e.path)
@@ -175,51 +192,137 @@ test('the card of a .env file names it and shows none of its lines', async ($, o
   expect(await ui.find({ text: /sk-live/ })).toBeUndefined()
 })
 
-/** Clicks the first link of `ui` with Alt held. */
-async function altClick (ui: Awaited<ReturnType<typeof reply>>) {
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+/** Clicks the first link of `ui`, with Alt held or not. */
+async function press (ui: Awaited<ReturnType<typeof reply>>, alt: boolean) {
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', ...(alt && { alt }), in: 'path:0:0' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', ...(alt && { alt }), in: 'path:0:0' })
 }
 
-test('an alt-click on a program or a script shows it in its folder instead of running it', async ($, on) => {
-  const w = world(on, { platform: 'macos' })
-  await startSession($)
-  for (const path of [SCRIPT, BINARY]) {
-    const ui = await reply($, `Built: ${path}`)
-    await altClick(ui)
+/**
+ * What a click on `path`, a path or an address in a reply of its own, runs, then an Alt-click, and what its
+ * card says of a click.
+ */
+async function clicked ($: Engine, w: ReturnType<typeof world>, path: string, viewport = SCREEN) {
+  const ui = await reply($, `See \`${path}\``, viewport)
+  await w.clock.settle()
+  const title = String((await ui.find({ type: 'Text', text: / · .* ago/ }))?.text ?? '')
+  const ran: string[][][] = []
+  for (const alt of [false, true]) {
+    const before = w.runs.length
+    await press(ui, alt)
     await w.clock.settle()
-    expect(w.runs).toContainEqual(['open', '-R', path])
-    expect(w.runs).not.toContainEqual(['open', path])
-    await ui.unmount()
+    ran.push(w.runs.slice(before))
+  }
+  await ui.unmount()
+  return { click: ran[0]!, altClick: ran[1]!, says: title.trim().split(' ago · ')[1] }
+}
+
+const OPENS = 'click: open, Alt-click: show in file manager'
+const SHOWS = 'click: show in file manager'
+// Too narrow for the view beside the transcript, wide enough for a card's whole title.
+const NARROW = { columns: 105, rows: 40, isFullscreen: true }
+
+test('a click opens a page, a picture, a document, a recording and text in its program; an alt-click shows it', async ($, on) => {
+  const names = ['page.html', 'photo.PNG', 'drawing.svg', 'paper.pdf', 'letter.docx', 'sheet.xlsx', 'talk.pptx', 'clip.mp4', 'song.mp3', 'notes.md', 'main.rs', 'data.json', 'Makefile', 'v1.command.txt']
+  const paths = names.flatMap(name => [`/Users/ana/${name}`, `/project/app/${name}`])
+  const w = world(on, { platform: 'macos', files: Object.fromEntries(paths.map(path => [path, path])) })
+  await startSession($)
+  for (const path of [...paths, `file://${PAPER}`, 'file:///project/app/main.rs']) {
+    const file = path.replace('file://', '')
+    expect({ path, ...(await clicked($, w, path, NARROW)) }).toEqual({ path, click: [['open', file]], altClick: [['open', '-R', file]], says: OPENS })
   }
 })
 
-test('on Windows an alt-click on an .exe selects it in Explorer', async ($, on) => {
+test('a click never opens what may be a program, whatever its name pretends to be, nor a folder or a secret', async ($, on) => {
+  const names = [
+    'run.command', 'run.sh', 'tool.py', 'app.js', 'app.mjs', 'game.lua', 'setup.exe', 'setup.msi', 'Tool.jar', 'x.desktop', 'x.url', 'x.webloc', 'nightly.service',
+    'binary', 'archive.zip', 'disk.dmg', 'a.unknown', 'invoice.pdf.exe', 'notes.txt.command', 'dockerfile.command', '.env.command',
+    'macro.docm', 'macro.xlsm', 'old.doc', 'old.xls', 'text.odt', 'spec.rtf', 'word.xml', 'Button.jsx', '.env', '.env.local', 'prod.env', '.npmrc', 'server.pem', 'id.key'
+  ]
+  const files: Record<string, string> = Object.fromEntries(names.map(name => [`/Users/ana/${name}`, `/Users/ana/${name}`]))
+  // Links named as text, and folders named as files.
+  Object.assign(files, {
+    '/Users/ana/link.txt': '/Users/ana/run.command', '/Users/ana/link.md': '/Users/ana/binary', '/Users/ana/link.json': '/Users/ana/.env',
+    '/Users/ana/Tool.app': '/Users/ana/Tool.app/', '/Users/ana/notes.txt': '/Users/ana/notes.txt/', '/Users/ana/folder': '/Users/ana/folder/'
+  })
+  const w = world(on, { platform: 'macos', files })
+  await startSession($)
+  for (const path of [...Object.keys(files), 'file:///Users/ana/run.command', 'file:///Users/ana/link.txt']) {
+    const shown = [['open', '-R', path.replace('file://', '')]]
+    expect({ path, ...(await clicked($, w, path, NARROW)) }).toEqual({ path, click: shown, altClick: shown, says: SHOWS })
+  }
+})
+
+test('a link to a file that a click opens is opened too', async ($, on) => {
+  const w = world(on, { platform: 'macos', files: { '/Users/ana/latest.md': '/Users/ana/notes/2.txt' } })
+  await startSession($)
+  expect((await clicked($, w, '/Users/ana/latest.md')).click).toEqual([['open', '/Users/ana/latest.md']])
+})
+
+for (const platform of ['macos', 'linux', 'windows', 'wsl'] as const) {
+  test(`on ${platform} a file no program is for is shown in the file manager, and its card says so`, async ($, on) => {
+    const path = platform === 'windows' ? `${WIN_HOME}\\movie.mkv` : '/Users/ana/movie.mkv'
+    const w = world(on, { platform, files: { [path]: path }, without: ['.mkv'] })
+    await startSession($, platform === 'windows' ? WIN_ROOT : undefined)
+    const { click, altClick, says } = await clicked($, w, path, NARROW)
+    expect(says).toBe(SHOWS)
+    expect(click).toEqual(altClick)
+    expect(click.at(-1)!.slice(0, platform === 'linux' ? 1 : 2)).toEqual({ macos: ['open', '-R'], linux: ['dbus-send'], windows: ['explorer.exe', '/select,'], wsl: ['explorer.exe', '/select,'] }[platform])
+  })
+}
+
+for (const [platform, program, manager] of [['macos', 'open', 'open'], ['linux', 'xdg-open', 'dbus-send']] as const) {
+  test(`on ${platform} a file its program fails to open is shown in the file manager`, async ($, on) => {
+    const w = world(on, { platform, failing: [program] })
+    await startSession($)
+    const { click } = await clicked($, w, VIDEO)
+    expect(click.map(argv => argv[0])).toEqual([program, manager])
+  })
+}
+
+test('on Linux a file only GLib has a program for is opened by it', async ($, on) => {
+  const w = world(on, { opener: 'gio open' })
+  await startSession($)
+  expect((await clicked($, w, VIDEO)).click).toEqual([['gio', 'open', VIDEO]])
+})
+
+for (const platform of ['windows', 'wsl'] as const) {
+  test(`${platform === 'wsl' ? 'under WSL' : 'on Windows'} a path Explorer would cut at its comma, and run the first part of, is only shown, in quotes`, async ($, on) => {
+    const path = platform === 'windows' ? `${WIN_HOME}\\setup.cmd,notes.txt` : '/Users/ana/setup.cmd,notes.txt'
+    const w = world(on, { platform, files: { [path]: path } })
+    await startSession($, platform === 'windows' ? WIN_ROOT : undefined)
+    const { click, altClick, says } = await clicked($, w, path, NARROW)
+    expect(says).toBe(SHOWS)
+    for (const ran of [click, altClick]) {
+      expect(ran.filter(argv => argv[0] === 'explorer.exe')).toEqual([])
+      expect(ran.at(-1)![0]).toBe('powershell.exe')
+    }
+    expect(w.runEnvs.at(-1)!.EXPLORER_PATH).toMatch(/setup\.cmd,notes\.txt$/)
+  })
+}
+
+test('a card says nothing of a click until the system has said whether it has a program for the file', async ($, on) => {
+  const w = world(on, { platform: 'macos', cutOff: ['osascript'] })
+  await startSession($)
+  const ui = await reply($, `Listo: ${VIDEO}`, NARROW)
+  expect(await ui.find({ type: 'Text', text: /borrador\.mp4 · 12\.0 MB · \d+[smhd] ago *$/ })).toBeDefined()
+  await w.clock.settle()
+  expect(await ui.find({ type: 'Text', text: /ago · click: open, Alt-click: show in file manager/ })).toBeDefined()
+})
+
+test('on Windows a click on an .exe selects it in Explorer', async ($, on) => {
   const w = world(on, { platform: 'windows' })
   await startSession($, WIN_ROOT)
-  const ui = await reply($, `Saved: \`${WIN_SETUP}\``)
-  await altClick(ui)
-  await w.clock.settle()
-  expect(w.runs).toEqual([['explorer.exe', '/select,', WIN_SETUP]])
+  expect(await clicked($, w, WIN_SETUP)).toMatchObject({ click: [['explorer.exe', '/select,', WIN_SETUP]], altClick: [['explorer.exe', '/select,', WIN_SETUP]] })
 })
 
-test('on Linux an alt-click on a script selects it in the file manager', async ($, on) => {
+test('on Linux a click on a script selects it in the file manager', async ($, on) => {
   const w = world(on)
   await startSession($)
-  const ui = await reply($, `Built: ${SCRIPT}`)
-  await altClick(ui)
-  await w.clock.settle()
-  expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${SCRIPT}`)
-  expect(w.runs.filter(argv => argv[0] === 'xdg-open')).toEqual([])
-})
-
-test('an alt-click on a folder opens it', async ($, on) => {
-  const w = world(on)
-  await startSession($)
-  const ui = await reply($, `Saved in ${FOLDER}`)
-  await altClick(ui)
-  await w.clock.settle()
-  expect(w.runs).toEqual([['xdg-open', FOLDER]])
+  const { click } = await clicked($, w, SCRIPT)
+  expect(click).toHaveLength(1)
+  expect(click[0]![0]).toBe('dbus-send')
+  expect(click[0]).toContain(`array:string:file://${SCRIPT}`)
 })
 
 test('a preview shows the first lines, or those around the one named, the shared indent cut', () => {
@@ -382,13 +485,11 @@ test('a file address is a link to its path whichever way it is written, and a cl
   expect(await ui.find({ key: 'path:1:0' })).toMatchObject({ props: { props: { label: 'el vídeo', path: VIDEO } } })
   expect(await ui.find({ key: 'path:2:0' })).toMatchObject({ props: { props: { label: `file://${VIDEO}`, path: VIDEO } } })
   await ui.resize({ columns: VIDEO.length, rows: 1, in: 'path:0:0' })
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['xdg-open', VIDEO])
   expect(w.runs.find(argv => argv[0] === 'dbus-send')).toBeUndefined()
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${VIDEO}`)
 })
@@ -448,17 +549,15 @@ test('keeping both is remembered; a disabled plugin of the same name is no confl
   expect(asked).toHaveLength(1)
 })
 
-test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
+test('a click opens the path; an alt-click asks the file manager to select it', async ($, on) => {
   const w = world(on)
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
   await ui.resize({ columns: VIDEO.length, rows: 1, in: 'path:0:0' })
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${VIDEO}`)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['xdg-open', VIDEO])
   // Let go away from where it went down, it is no click.
@@ -469,40 +568,38 @@ test('a click asks the file manager to select the path; an alt-click opens it', 
   expect(w.runs.slice(before)).toEqual([])
 })
 
-test('on macOS a click selects the path in Finder; an alt-click opens it', async ($, on) => {
+test('on macOS a click opens the path; an alt-click selects it in Finder', async ($, on) => {
   const w = world(on, { platform: 'macos' })
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['open', '-R', VIDEO])
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['open', VIDEO])
   // A stock Mac has neither program.
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send')).toEqual([])
 })
 
-test('on a Mac too busy to answer `uname` a click still selects the path in Finder', async ($, on) => {
+test('on a Mac too busy to answer `uname` a click still opens the path', async ($, on) => {
   // Taken for Linux, a Mac was asked for `dbus-send` and `xdg-open`, which it lacks, and no click did
   // anything until the session ended.
   const w = world(on, { platform: 'macos', failing: ['uname'] })
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
-  expect(w.runs).toEqual([['open', '-R', VIDEO]])
+  expect(w.runs).toEqual([['open', VIDEO]])
 })
 
 test('each path carries a card the terminal reveals over it', async ($, on) => {
-  world(on)
+  const w = world(on)
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
+  await w.clock.settle()
   expect(await ui.find({ key: 'card:0:0' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /borrador\.mp4 · 12\.0 MB · \d+[smhd] ago · click: show in file manager/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /borrador\.mp4 · 12\.0 MB · \d+[smhd] ago · click: open/ })).toBeDefined()
 })
 
 type Shown = { first: number; last: number; of: number }
@@ -729,12 +826,13 @@ test('after a /clear the rows that filled the screen are gone, and the card open
 })
 
 test('the card of a file of code shows its first lines, colored by the engine', async ($, on) => {
-  world(on)
+  const w = world(on)
   await startSession($)
   const ui = await reply($, 'Mira src/app.ts y el vídeo ' + VIDEO)
+  await w.clock.settle()
   expect(await ui.find({ type: 'Code' })).toMatchObject({ props: { path: SOURCE } })
   expect(await ui.find({ key: 'card:0:0' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /app\.ts · \d+ B · \d+[smhd] ago · click: show in file manager/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /app\.ts · \d+ B · \d+[smhd] ago · click: open/ })).toBeDefined()
 })
 
 test('in Ghostty the card of a picture shows the picture under its name, shrunk to a PNG first', async ($, on) => {
@@ -926,8 +1024,7 @@ test('on Windows a window by the pointer shows a picture while the pointer is on
   await point(ui, 'enter')
   await w.clock.advance(100)
   expect(w.windows).toHaveLength(2)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.advance(200)
   expect(w.windows[1]!.isEnded).toBe(true)
 })
@@ -1076,12 +1173,11 @@ test('a card writes every cell it covers, in a light theme as in a dark one', as
 })
 
 
-test('where no file manager answers, a click opens the folder the path is in', async ($, on) => {
+test('where no file manager answers, an alt-click opens the folder the path is in', async ($, on) => {
   const w = world(on, { failing: ['dbus-send'] })
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['xdg-open', FOLDER])
 })
@@ -1117,38 +1213,35 @@ test('in a Windows folder a path lands the Windows way, whichever slash it was w
   expect(resolve('a\\b', '/project/app', '/Users/ana')).toBe('/project/app/a\\b')
 })
 
-test('on Windows a path is a link, its card named by the file, and a click selects it in Explorer; an alt-click opens it', async ($, on) => {
+test('on Windows a path is a link, its card named by the file, and a click opens it; an alt-click selects it in Explorer', async ($, on) => {
   const w = world(on, { platform: 'windows' })
   await startSession($, WIN_ROOT)
   const ui = await reply($, `Done: \`${WIN_VIDEO}\`\n\nAnd src/app.ts with README.md`)
   expect(await ui.find({ key: 'path:0:0' })).toMatchObject({ type: 'Client', props: { props: { label: WIN_VIDEO, path: WIN_VIDEO } } })
   expect(await ui.find({ key: 'path:1:0' })).toMatchObject({ props: { props: { label: 'src/app.ts', path: WIN_SOURCE } } })
   expect(await ui.find({ key: 'path:2:0' })).toMatchObject({ props: { props: { label: 'README.md', path: WIN_README } } })
-  expect(await ui.find({ type: 'Text', text: / borrador\.mp4 · 12\.0 MB · .* · click: show in file manager / })).toBeDefined()
+  await w.clock.settle()
+  expect(await ui.find({ type: 'Text', text: / borrador\.mp4 · 12\.0 MB · .* · click: open, / })).toBeDefined()
   expect(await ui.find({ type: 'Code' })).toMatchObject({ props: { path: WIN_SOURCE } })
 
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['explorer.exe', '/select,', WIN_VIDEO])
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['explorer.exe', WIN_VIDEO])
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send' || argv[0] === 'open')).toEqual([])
 })
 
-test('under WSL a click selects the path in Windows\' Explorer, named the way Windows reaches the distro', async ($, on) => {
+test('under WSL a click opens the path by Windows\' Explorer, and an alt-click selects it there, named the way Windows reaches the distro', async ($, on) => {
   const w = world(on, { platform: 'wsl' })
   await startSession($)
   const ui = await reply($, `Listo: ${VIDEO}`)
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: 'path:0:0' })
+  await press(ui, true)
   await w.clock.settle()
   const windows = `\\\\wsl.localhost\\Ubuntu${VIDEO.replaceAll('/', '\\')}`
   expect(w.runs).toContainEqual(['explorer.exe', '/select,', windows])
-  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
-  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'path:0:0' })
+  await press(ui, false)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['explorer.exe', windows])
   expect(w.runs.filter(argv => argv[0] === 'xdg-open' || argv[0] === 'dbus-send')).toEqual([])
@@ -1186,12 +1279,11 @@ for (const [manager, isNamed] of [['ListActivatableNames', true], ['ListNames', 
   })
 }
 
-test('a path the view would not open stays a link to the file manager', async ($, on) => {
+test('a path the view would not open is a link of the plugin\'s own', async ($, on) => {
   world(on, { version: '2.1.358' })
   await startSession($)
-  // Outside the project, a folder, a file without an extension, one that keeps secrets, one too large,
-  // and an address, written to be opened.
-  for (const path of [PAGE, FOLDER, BINARY, ENV, README, `file://${SOURCE}`]) {
+  // Outside the project, a folder, a file without an extension, one that keeps secrets, one too large.
+  for (const path of [PAGE, FOLDER, BINARY, ENV, README]) {
     const ui = await reply($, `See \`${path}\``, WIDE)
     expect(await ui.find({ key: 'path:0:0' })).toBeDefined()
     expect(await addressesIn(ui)).toEqual([])
@@ -1205,12 +1297,14 @@ for (const [name, options, viewport] of [
   ['in the terminal of VS Code', { version: '2.1.358', env: { TERM_PROGRAM: 'vscode' } }, WIDE],
   ['in 109 columns', { version: '2.1.358' }, { ...WIDE, columns: 109 }]
 ] as const) {
-  test(`${name} a click on a file of the project shows it in the file manager`, async ($, on) => {
-    world(on, options)
+  test(`${name} a click on a file of the project opens it in its program`, async ($, on) => {
+    const w = world(on, options)
     await startSession($)
     const ui = await reply($, 'See src/app.ts', viewport)
     expect(await ui.find({ key: 'path:0:0' })).toBeDefined()
     expect(await addressesIn(ui)).toEqual([])
+    await ui.unmount()
+    expect((await clicked($, w, 'src/app.ts', viewport)).click).toEqual([['xdg-open', SOURCE]])
   })
 }
 
@@ -1224,10 +1318,14 @@ test('beside an open view the paths still open in it; in a terminal made that na
   expect(hasRoom(83)).toBe(false)
 })
 
-test('every kind of picture the view shows opens in it, and no other', () => {
-  const stat = { kind: 'file' as const, size: 12 * 1024 * 1024, mtimeMs: 0, isLink: false }
-  const shown = ['a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.webp', 'A.WEBP', 'a.tiff', 'a.pdf'].filter(name => isViewed(`/project/${name}`, stat, ['/project']))
-  expect(shown).toEqual(['a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.webp', 'A.WEBP'])
+test('a click shows a project\'s code beside the transcript, a page only at a line, and opens a picture in its program', async ($, on) => {
+  const files = Object.fromEntries(['page.html', 'photo.png', 'photo.webp', 'drawing.svg'].map(name => [`/project/app/${name}`, `/project/app/${name}`]))
+  const w = world(on, { platform: 'macos', version: '2.1.358', files })
+  await startSession($)
+  const ui = await reply($, `See file://${SOURCE} and page.html:42`, WIDE)
+  expect(await addressesIn(ui)).toEqual([`file://${SOURCE}`, 'file:///project/app/page.html#L42'])
+  await ui.unmount()
+  for (const path of Object.keys(files)) expect({ path, ...(await clicked($, w, path, WIDE)) }).toEqual({ path, click: [['open', path]], altClick: [['open', '-R', path]], says: OPENS })
 })
 
 test('an address keeps a space and a hash of the name apart from the line', () => {
