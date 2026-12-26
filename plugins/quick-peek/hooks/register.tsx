@@ -97,25 +97,58 @@ function shortened (name: string, room: number) {
 // What Alt-click does with any path, and a click with what it does not open.
 const SHOWN = 'show in file manager'
 
+const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
+
+/**
+ * What a card says of a click and of an Alt-click, which is named only where it `isAnswered`. Nothing
+ * while the system is asked whether it has a program for the file.
+ */
+function clicksOf (target: Target, isBeside: boolean, isAnswered: boolean) {
+  const alt = `Alt-click: ${SHOWN}`
+  if (isBeside) return ['click: open beside', ...(isAnswered ? [alt] : [])]
+  if (target.isOpened === undefined) return []
+  return target.isOpened ? ['click: open', alt] : [`click: ${SHOWN}`]
+}
+
 /**
  * A card's title. Over a picture `columns` wide it is no wider than the picture, so the card has no
- * empty side: it drops what a click does, then the file's age, then the middle of a long name.
- * Alt-click is named only where it `isAnswered`.
+ * empty side: it drops what the `clicks` do, then the file's age, then the middle of a long name.
  */
-function titleOf (target: Target, isBeside: boolean, isAnswered: boolean, columns = Infinity) {
+function titleOf (target: Target, clicks: string[], columns = Infinity) {
   const name = nameOf(target.path) || target.path
   const what = target.stat.kind === 'dir' ? 'folder' : sizeOf(target.stat.size)
-  const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
-  const age = ago(target.stat.mtimeMs)
-  // Nothing of a click while the system is asked whether it has a program for the file.
-  const clicks = isBeside ? [...(isAnswered ? [`click: open beside, Alt-click: ${SHOWN}`] : []), 'click: open beside']
-    : target.isOpened === undefined ? []
-      : target.isOpened ? [`click: open, Alt-click: ${SHOWN}`, 'click: open'] : [`click: ${SHOWN}`]
-  const fitting = [...clicks.map(click => titled(name, what, age, click)), titled(name, what, age)].find(title => widthOf(title) <= columns)
+  const parts = [name, what, ago(target.stat.mtimeMs)]
+  const said = clicks.length > 0 ? [[clicks.join(', ')], [clicks[0]!], []] : [[]]
+  const fitting = said.map(more => titled(...parts, ...more)).find(title => widthOf(title) <= columns)
   if (fitting !== undefined) return fitting
   const short = titled(name, what)
   const room = Math.max(columns, MIN_TITLE_COLUMNS)
   return widthOf(short) <= room ? short : titled(shortened(name, room - widthOf(titled('', what))), what)
+}
+
+/** The lines the `clicks` take under a title over a picture `columns` wide: none where the title holds them all. */
+function hintsOf (target: Target, clicks: string[], columns: number) {
+  const all = clicks.join(', ')
+  if (clicks.length === 0 || titleOf(target, clicks, columns).endsWith(` · ${all} `)) return []
+  const fits = (said: string) => widthOf(titled(said)) <= Math.max(columns, MIN_TITLE_COLUMNS)
+  return (fits(all) ? [all] : clicks.filter(fits)).map(said => titled(said))
+}
+
+/**
+ * The cells of the target's picture on a card at most `width` wide with `lines` under its title, and the
+ * lines there that say what the clicks do: they take theirs from the picture, unless too little of it is left.
+ */
+function pictured (target: Target, clicks: string[], width: number, lines: number) {
+  const { width: wide, height } = target.picture!
+  const sized = (rows: number) => fit(wide, height, Math.min(width, CARD_COLUMNS), Math.min(rows, PICTURE_ROWS))
+  const least = Math.min(MIN_PICTURE_ROWS, sized(PICTURE_ROWS).rows)
+  // A picture made lower is narrower too, and may need another line.
+  for (let count = 0; count <= clicks.length && lines - count >= least; count++) {
+    const cells = sized(lines - count)
+    const hints = hintsOf(target, clicks, cells.columns)
+    if (cells.rows + hints.length <= lines) return { cells, hints }
+  }
+  return lines >= least ? { cells: sized(lines), hints: [] } : undefined
 }
 
 const placedOf = (requestId: string, spots: Spot[], slack: number) => JSON.stringify(spots.map(spot => ledger.placeOf(requestId, spot, slack)))
@@ -184,7 +217,7 @@ function reachingFrom (id: string) {
 
 /** What of `over` shows on the screen, but for the titles: a file's age in them changes every second. */
 const drawnAs = (over: { card: Card; bottom: number }[]) =>
-  JSON.stringify(over.map(({ card, bottom }) => [card.scope, bottom, card.rows, card.left, card.width, card.source, card.picture?.file]))
+  JSON.stringify(over.map(({ card, bottom }) => [card.scope, bottom, card.rows, card.left, card.width, card.hints, card.source, card.picture?.file]))
 
 /**
  * The cards of other replies that reach over the row `rowId`, drawn again by it: a row paints
@@ -239,7 +272,7 @@ type Layout = { requestId: string; row: number; sent: number; isUnknown: boolean
  * the reply's left edge, and how many lines of the reply are under the path's line, which is known
  * unless the engine draws Markdown of unknown height both above the path and below it.
  */
-type Card = { scope: string; top?: number; under?: number; rows: number; left: number; width: number; title: string; source?: string; picture?: Shown; first: number; path: string; line: number; below: number; isAfterUnknown: boolean; isBeforeUnknown: boolean; isExact: boolean }
+type Card = { scope: string; top?: number; under?: number; rows: number; left: number; width: number; title: string; hints: string[]; source?: string; picture?: Shown; first: number; path: string; line: number; below: number; isAfterUnknown: boolean; isBeforeUnknown: boolean; isExact: boolean }
 /** A picture on a card: the PNG the terminal reads, or is sent as `png`, and the cells it takes. */
 type Shown = { file: string; png?: string; columns: number; rows: number }
 
@@ -271,7 +304,7 @@ function scopeOf (requestId: string, link: number, part: number) {
 }
 
 /**
- * A card at `at` against its parent: its title on the theme's subtle fill, and a file's lines on the
+ * A card at `at` against its parent: its title and what the clicks do on the theme's subtle fill, and a file's lines on the
  * fill of a prompt, every cell written. Shown while any member of its hover group is under the
  * pointer.
  */
@@ -282,6 +315,7 @@ function cardBox (ui: Ui, card: Card, at: { top?: number; bottom?: number; left:
   return (
     <Box position="absolute" {...at} width={card.width} flexDirection="column" backgroundColor="userMessageBackground" display="none" hover={{ display: 'flex', scope: card.scope }}>
       <Text color="text" backgroundColor="subtle" wrap="truncate-end">{padded(card.title, card.width)}</Text>
+      {card.hints.map(hint => <Text color="text" backgroundColor="subtle" wrap="truncate-end">{padded(hint, card.width)}</Text>)}
       {card.source !== undefined && numbered(ui, card.source, card.first, card.width, card.path)}
       {picture && (
         <Box flexDirection="row">
@@ -322,25 +356,27 @@ function drawRows (ui: Ui, rows: Row[], width: number, targets: Target[], parts:
           // onto the path itself: so `placeOf` picks where the card goes.
           const excerpt = target.code
           // A wide, low picture fills the reply's width in fewer rows than it may take.
-          const whole = target.picture && fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), PICTURE_ROWS)
-          const lines = excerpt?.rows ?? whole?.rows ?? 0
+          const isBeside = layout.hasRoom && target.isViewed === true
+          const clicks = clicksOf(target, isBeside, layout.isAltAnswered)
+          const whole = target.picture && pictured(target, clicks, width, PICTURE_ROWS + clicks.length)
+          const lines = excerpt?.rows ?? (whole ? whole.cells.rows + whole.hints.length : 0)
           const spot = { above, lines, enough: whole ? Math.min(lines, ENOUGH_PICTURE_ROWS) : lines }
           layout.spots.push(spot)
           const place = layout.place(spot)
           const source = excerpt && place.lines > 0 ? excerpt.source.split('\n').slice(0, place.lines).join('\n') : undefined
-          const cells = target.picture && whole && place.lines >= Math.min(MIN_PICTURE_ROWS, whole.rows) ? fit(target.picture.width, target.picture.height, Math.min(width, CARD_COLUMNS), place.lines) : undefined
+          const shown = whole && pictured(target, clicks, width, place.lines)
           const png = target.picture?.png
           const isSent = layout.sent + (png?.length ?? 0) <= SENT_CHARACTERS
-          const picture = cells && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...cells } : undefined
+          const picture = shown && isSent ? { file: target.picture!.file, ...(png !== undefined && { png }), ...shown.cells } : undefined
+          const hints = picture && shown ? shown.hints : []
           if (picture) layout.sent += png?.length ?? 0
-          const isBeside = layout.hasRoom && target.isViewed === true
-          const title = titleOf(target, isBeside, layout.isAltAnswered, picture?.columns)
-          const cardWidth = Math.min(excerpt ? Math.max(widthOf(title), CARD_COLUMNS) : Math.max(widthOf(title), picture?.columns ?? 0), width)
+          const title = titleOf(target, hints.length > 0 ? [] : clicks, picture?.columns)
+          const cardWidth = Math.min(Math.max(...[title, ...hints].map(widthOf), excerpt ? CARD_COLUMNS : picture?.columns ?? 0), width)
           const left = Math.max(-at, Math.min(0, width - at - cardWidth))
           const scope = scopeOf(layout.requestId, run.link, part)
           const drawn: Card = {
-            scope, ...('under' in place ? { under: place.under } : { top: place.top }), rows: 1 + (source === undefined ? 0 : source.split('\n').length) + (picture?.rows ?? 0), left: layout.x + at + left, width: cardWidth,
-            title, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isAfterUnknown: layout.isUnknown, isBeforeUnknown: false, isExact: true
+            scope, ...('under' in place ? { under: place.under } : { top: place.top }), rows: 1 + hints.length + (source === undefined ? 0 : source.split('\n').length) + (picture?.rows ?? 0), left: layout.x + at + left, width: cardWidth,
+            title, hints, ...(source !== undefined && { source }), ...(picture && { picture }), first: excerpt?.first ?? 1, path: target.path, line: above, below: 0, isAfterUnknown: layout.isUnknown, isBeforeUnknown: false, isExact: true
           }
           layout.cards.push(drawn)
           return (

@@ -1215,10 +1215,10 @@ test('the card of a panorama, low at full width, stands right over its path', as
   await startSession($)
   const ui = await reply($, `Saved: ${PHOTO}`)
   await w.clock.settle()
-  // 58 columns, the reply's width, take 3 rows: with the title the card is 4 rows tall.
+  // 58 columns, the reply's width, take 3 rows: with the title and the line for the clicks the card is 5 rows tall.
   expect(await ui.find({ type: 'Image' })).toMatchObject({ props: { columns: 58, rows: 3 } })
   const card = (await ui.findAll({ type: 'Box' })).find(box => box.props.position === 'absolute')!
-  expect(card.props.top).toBe(-4)
+  expect(card.props.top).toBe(-5)
 })
 
 /** The rows of the picture on the card in `ui`, and the card's top from its path's row. */
@@ -1239,7 +1239,7 @@ test('a picture that fits on the reply\'s own lines smaller stays on them, and n
   // Seven lines of the hook's, then the last row.
   const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 1, of: 2 })
   await w.clock.settle()
-  expect(await pictureRows(ui)).toEqual({ top: 1, rows: 19 })
+  expect(await pictureRows(ui)).toEqual({ top: 1, rows: 18 })
   expect((await below.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute')).toEqual([])
 })
 

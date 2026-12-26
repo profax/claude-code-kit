@@ -240,8 +240,9 @@ Where the terminal draws pictures ([see above](#image-preview)), the card of a
 picture shows the picture itself; on macOS it is read with `sips`, on Linux
 with ImageMagick. A PDF shows its first page, read with `sips` on macOS and
 with `pdftoppm` from Poppler on Linux; without `pdftoppm` the card has no page.
-A card with a picture is as wide as the picture. As the picture gets narrower,
-the title first drops what a click does, then the age, and then cuts the name
+A card with a picture is as wide as the picture. If the title has no room to say
+what a click does, a line below it does, unless the picture would get too small.
+Over a narrow picture the title also leaves out the age, then cuts the name
 short.
 
 In the same terminals an HTML page shows as a picture, drawn with no network
