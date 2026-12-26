@@ -38,7 +38,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
  * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true }: { version?: string; isRepo?: boolean; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames' }: { version?: string; isRepo?: boolean; manager?: 'ListNames' | 'ListActivatableNames' | 'none'; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -65,6 +65,11 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       return { value: { exitCode: 0, stdout: platform === 'macos' ? 'Darwin\n' : 'Linux\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'tmux') return { value: { exitCode: tmux === undefined ? 127 : 0, stdout: `${tmux ?? ''}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    // Of the names D-Bus lists, only the file manager's matters here.
+    if (e.argv[0] === 'dbus-send' && e.argv.at(-1)!.startsWith('org.freedesktop.DBus.List')) {
+      const isListed = !failing.includes('dbus-send') && e.argv.at(-1) === `org.freedesktop.DBus.${manager}`
+      return { value: { exitCode: 0, stdout: `   array [\n      string "org.freedesktop.DBus"\n${isListed ? '      string "org.freedesktop.FileManager1"\n' : ''}   ]\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     // The list of plugins only tells the plugin what is installed.
     if (e.argv.join(' ') !== 'claude plugin list --json') {
       runs.push([...e.argv])
@@ -1170,6 +1175,16 @@ test('under WSL the card of a file that opens beside the transcript does not nam
   expect(await wide.find({ type: 'Text', text: /app\.ts · .* · click: open beside *$/ })).toBeDefined()
   expect(await wide.find({ type: 'Text', text: /Alt-click/ })).toBeUndefined()
 })
+
+for (const [manager, isNamed] of [['ListActivatableNames', true], ['ListNames', true], ['none', false]] as const) {
+  test(`on Linux the card names Alt-click ${isNamed ? `with a file manager in ${manager}` : 'only with a file manager that answers it'}`, async ($, on) => {
+    world(on, { version: '2.1.335', manager })
+    await startSession($)
+    const ui = await reply($, 'See src/app.ts', WIDE)
+    expect(await addressesIn(ui)).toEqual([`file://${SOURCE}`])
+    expect(await ui.find({ type: 'Text', text: isNamed ? /click: open beside, Alt-click: show in file manager/ : /click: open beside *$/ })).toBeDefined()
+  })
+}
 
 test('a path the view would not open stays a link to the file manager', async ($, on) => {
   world(on, { version: '2.1.358' })
