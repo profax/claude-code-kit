@@ -40,8 +40,8 @@ const MIN_PICTURE_ROWS = 3
 // draws nothing of a tree whose pictures pass 2 MiB. A path cut by the reply's edge has a card for
 // each part, each with the picture.
 const SENT_CHARACTERS = Math.floor(1024 * 1024 * 4 / 3)
-// A picture narrower than this leaves room beside it for the file's name.
-const MIN_TITLE_COLUMNS = 24
+// A picture narrower than this leaves room beside it for the file's name, and for the longest line about a click.
+const MIN_TITLE_COLUMNS = 27
 
 // What the plugin knows of the transcript rows, and the replies with links: where their links are,
 // how far off the count of lines above them may be, and where their cards stand now.
@@ -94,8 +94,9 @@ function shortened (name: string, room: number) {
   return `${head}…${tail}`
 }
 
-// What Alt-click does with any path, and a click with what it does not open.
-const SHOWN = 'show in file manager'
+// What Alt-click does with any path, and a click with what it does not open. Short: the line has to fit
+// MIN_TITLE_COLUMNS.
+const SHOWN = 'show in folder'
 
 const titled = (...parts: string[]) => ` ${parts.join(' · ')} `
 
@@ -130,8 +131,7 @@ function titleOf (target: Target, clicks: string[], columns = Infinity) {
 function hintsOf (target: Target, clicks: string[], columns: number) {
   const all = clicks.join(', ')
   if (clicks.length === 0 || titleOf(target, clicks, columns).endsWith(` · ${all} `)) return []
-  const fits = (said: string) => widthOf(titled(said)) <= Math.max(columns, MIN_TITLE_COLUMNS)
-  return (fits(all) ? [all] : clicks.filter(fits)).map(said => titled(said))
+  return (widthOf(titled(all)) <= Math.max(columns, MIN_TITLE_COLUMNS) ? [all] : clicks).map(said => titled(said))
 }
 
 /**
