@@ -3,6 +3,36 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and both plugins.
 
+## 0.1.18 (unreleased)
+
+- **quick-peek**: a click on a path now does what the file is for. Code, text
+  and scripts of your project open beside the conversation at the line the
+  path names (Claude Code 2.1.335 or later), pages in the browser, and
+  pictures, documents, video and audio in their default programs. Folders,
+  programs, files with secrets and unknown types show in the file manager.
+  Alt-click (Option-click on a Mac) shows any file there. `file://` addresses
+  work the same way.
+- **quick-peek**: on Windows and under WSL, a click on a path with a comma
+  could run a program: Explorer cut the path at the comma and opened the first
+  part. Such a file is now only shown in its folder.
+- **quick-peek**: over a picture too narrow for the whole title, the card says
+  what a click does on a line of its own.
+- **quick-peek** and **image-preview**: pictures also show in iTerm2 3.5 or later, and in
+  tmux with the two settings the README names.
+- **quick-peek**: paths are underlined at all times, not only under the
+  pointer.
+- **quick-peek**: cards no longer have holes or two titles after a scroll or a
+  plugin reload, and in a resumed session the first reply's card no longer
+  covers the last reply.
+- **quick-peek**: a reply with a path keeps the blank line above it and starts
+  with the same sign as other replies.
+- **quick-peek** and **image-preview**: on a busy Mac, clicks no longer stop
+  working for the rest of the session.
+- **quick-peek** and **image-preview**: when another plugin of the same name
+  keeps one of them from loading, the other one asks what to do.
+- **quotaline**: a branch of a session keeps the count of compactions from the
+  session it came from.
+
 ## 0.1.17 (2026-12-25)
 
 - **quick-peek**: in Ghostty and kitty, the card of an HTML page shows the
