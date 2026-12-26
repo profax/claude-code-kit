@@ -38,7 +38,7 @@ const SCREEN = { columns: 60, rows: 40, isFullscreen: true }
  * they write and its bytes by its file in `pngBytes`, what `tmux` says of itself, the programs in `cutOff`
  * whose first run the engine cuts off, the engine's `version`, whether the folder is in Git, what the engine draws, and the lines the plugin logs.
  */
-function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames' }: { version?: string; isRepo?: boolean; manager?: 'ListNames' | 'ListActivatableNames' | 'none'; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[]; pixels?: [number, number] } = {}) {
+function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'linux', plugins = [], pixels = [600, 800], pngBytes = () => 1024, tmux, cutOff = [], version = '2.1.325', isRepo = true, manager = 'ListActivatableNames' }: { version?: string; isRepo?: boolean; manager?: 'ListNames' | 'ListActivatableNames' | 'none'; cutOff?: string[]; pngBytes?: (file: string) => number; tmux?: string; env?: Record<string, string>; cwd?: string; cwdError?: string; failing?: string[]; platform?: 'linux' | 'macos' | 'windows' | 'wsl'; plugins?: object[] | 'never'; pixels?: [number, number] } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const isWindows = platform === 'windows'
   // Windows names the home folder in USERPROFILE and the system in OS; it has no HOME.
@@ -70,12 +70,14 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
       const isListed = !failing.includes('dbus-send') && e.argv.at(-1) === `org.freedesktop.DBus.${manager}`
       return { value: { exitCode: 0, stdout: `   array [\n      string "org.freedesktop.DBus"\n${isListed ? '      string "org.freedesktop.FileManager1"\n' : ''}   ]\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
-    // The list of plugins only tells the plugin what is installed.
-    if (e.argv.join(' ') !== 'claude plugin list --json') {
+    // The list of plugins only tells the plugin what is installed; `never`: it doesn't come.
+    const isList = e.argv.join(' ') === 'claude plugin list --json'
+    if (!isList || plugins === 'never') {
       runs.push([...e.argv])
       runEnvs.push({ ...e.init?.env })
     }
-    const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : e.argv.join(' ') === 'claude plugin list --json' ? JSON.stringify(plugins) : ''
+    if (isList && plugins === 'never') return new Promise<never>(() => {})
+    const stdout = e.argv[0] === 'wslpath' ? `\\\\wsl.localhost\\Ubuntu${e.argv[2]!.replaceAll('/', '\\')}\n` : e.argv[0] === 'id' ? '501\n' : isList ? JSON.stringify(plugins) : ''
     return { value: { exitCode: failing.includes(e.argv[0]!) ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   // A host that is not Windows takes a Windows path for a relative one and puts its own working
@@ -446,6 +448,89 @@ test('keeping both is remembered; a disabled plugin of the same name is no confl
   await startSession($)
   await w.clock.settle()
   expect(asked).toHaveLength(1)
+})
+
+const NEIGHBOR = { id: 'image-preview@claude-code-kit', scope: 'user', enabled: true }
+const IN_ITS_PLACE = { id: 'image-preview@better-claude', scope: 'project', enabled: true }
+
+/** Whether a state event is about the word of the kit's plugin `name` that it loaded; the contract here types this plugin's own keys alone. */
+const isRef = (e: object, name: string) => (e as { plugin: string }).plugin === name && (e as { key: string }).key === 'isLoaded'
+
+/** The kit's other plugin loaded, as it says itself in its state. */
+function neighborLoaded (on: On) {
+  on('state.get', ($, e, next) => (isRef(e, 'image-preview') ? { value: { value: true, version: 1 } } : next(e)))
+}
+
+test("when another plugin loaded in place of the kit's other one, this one asks for it", async ($, on) => {
+  const w = world(on, { plugins: [OURS, IN_ITS_PLACE, NEIGHBOR] })
+  forgetConflicts()
+  mock.store(on)
+  const asked = answering(on, 'Remove the other')
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain("Claude Code didn't load image-preview from claude-code-kit")
+  expect(asked[0]).toContain('image-preview@better-claude')
+  expect(w.runs).toContainEqual(['claude', 'plugin', 'uninstall', 'image-preview@better-claude', '--scope', 'project'])
+})
+
+test("keeping both for the kit's other plugin is remembered", async ($, on) => {
+  const w = world(on, { plugins: [OURS, IN_ITS_PLACE, NEIGHBOR] })
+  forgetConflicts()
+  mock.store(on)
+  const asked = answering(on, 'Keep both')
+  await startSession($)
+  await w.clock.settle()
+  forgetConflicts()
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(w.runs.find(argv => argv[1] === 'plugin' && argv[2] === 'uninstall')).toBeUndefined()
+})
+
+test("the kit's other plugin asks for itself when it loaded", async ($, on) => {
+  const w = world(on, { plugins: [OURS, OTHER, NEIGHBOR, IN_ITS_PLACE] })
+  forgetConflicts()
+  mock.store(on)
+  neighborLoaded(on)
+  const asked = answering(on, 'Keep both')
+  await startSession($)
+  await w.clock.settle()
+  // Its own question still comes: the check ran.
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('quick-peek@better-claude')
+})
+
+test("no question for the kit's other plugin when it is turned off", async ($, on) => {
+  const w = world(on, { plugins: [OURS, OTHER, { ...NEIGHBOR, enabled: false }, IN_ITS_PLACE] })
+  forgetConflicts()
+  mock.store(on)
+  const asked = answering(on, 'Keep both')
+  await startSession($)
+  await w.clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('quick-peek@better-claude')
+})
+
+test("the plugin says it loaded, so that the kit's other one doesn't ask for it", async ($, on) => {
+  const w = world(on, { plugins: [OURS] })
+  forgetConflicts()
+  const said: unknown[] = []
+  on('state.set', ($, e, next) => {
+    if (isRef(e, 'quick-peek')) said.push(e.value)
+    return next(e)
+  })
+  await startSession($)
+  await w.clock.settle()
+  expect(said).toEqual([true])
+})
+
+test('a session starts without waiting for the list of plugins', async ($, on) => {
+  const w = world(on, { plugins: 'never' })
+  forgetConflicts()
+  await startSession($)
+  await w.clock.settle()
+  expect(w.runs).toContainEqual(['claude', 'plugin', 'list', '--json'])
 })
 
 test('a click asks the file manager to select the path; an alt-click opens it', async ($, on) => {
