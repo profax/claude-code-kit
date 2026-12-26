@@ -16,9 +16,9 @@ and both plugins.
   could run a program: Explorer cut the path at the comma and opened the first
   part. Such a file is now only shown in its folder.
 - **quick-peek**: over a picture too narrow for the whole title, the card says
-  what a click does on a line of its own.
-- **quick-peek** and **image-preview**: pictures also show in iTerm2 3.5 or later, and in
-  tmux with the two settings the README names.
+  what a click does on one or two lines below the title.
+- **quick-peek** and **image-preview**: pictures also show in iTerm2 3.5 or
+  later, and in tmux with the two settings the README names.
 - **quick-peek**: paths are underlined at all times, not only under the
   pointer.
 - **quick-peek**: cards no longer have holes or two titles after a scroll or a
