@@ -124,11 +124,12 @@ async function isSafe ($: Engine, path: string) {
   return stat?.kind === 'file' && stat.realPath !== undefined && isOpenable(stat.realPath)
 }
 
-/** What `argv` prints for each of `count` files; undefined when it fails. */
+/** What `argv` prints for each of `count` files; throws when it fails: that is no answer to keep. */
 async function answersOf ($: Engine, argv: string[], count: number, env?: Record<string, string>) {
   const ran = await run($, argv, { timeoutMs: ASK_MS, ...(env && { env }) })
   const lines = ran?.exitCode === 0 ? ran.stdout.trim().split(/\r?\n/) : []
-  return lines.length === count ? lines.map(line => (OPENERS.has(line) ? (line as Opener) : undefined)) : undefined
+  if (lines.length !== count) throw new Error(`no answer about programs from ${argv[0]}`)
+  return lines.map(line => (OPENERS.has(line) ? (line as Opener) : undefined))
 }
 
 /** The opener of each of `paths`; none for a file a click must not open, or that no program is for. */
@@ -142,7 +143,7 @@ async function openersOf ($: Engine, paths: string[]): Promise<Map<string, Opene
     const pairs = safe.flatMap(path => [isPlainText(path) ? 'text' : 'other', path])
     const argv = system === 'macos' ? ['osascript', '-l', 'JavaScript', '-e', MAC, ...pairs] : ['sh', '-c', LINUX, 'sh', ...pairs]
     const answers = await answersOf($, argv, safe.length)
-    safe.forEach((path, i) => openers.set(path, answers?.[i]))
+    safe.forEach((path, i) => openers.set(path, answers[i]))
     return openers
   }
   // A name without an extension has no program on Windows.
@@ -151,8 +152,7 @@ async function openersOf ($: Engine, paths: string[]): Promise<Map<string, Opene
   if (asked.length > 0) {
     const { argv, env } = powershell(WINDOWS, { QUICK_PEEK_EXTENSIONS: asked.map(extension => `.${extension}`).join(' ') }, [], await $.env.get('WSLENV'))
     const answers = await answersOf($, argv, asked.length, env)
-    // A failure is no answer: the next click asks again.
-    answers?.forEach((answer, i) => extensions.set(asked[i]!, answer))
+    answers.forEach((answer, i) => extensions.set(asked[i]!, answer))
   }
   for (const path of whole) openers.set(path, extensions.get(extensionOf(path) ?? ''))
   return openers
@@ -160,25 +160,30 @@ async function openersOf ($: Engine, paths: string[]): Promise<Map<string, Opene
 
 /** The command that opens the file at `path` as it is now; none where the click shows it instead. */
 export async function openerOf ($: Engine, path: string) {
-  return (await openersOf($, [path])).get(path)?.split(' ')
+  const openers = await openersOf($, [path]).catch(error => {
+    if (isCutOff(error)) throw error
+    return undefined
+  })
+  return openers?.get(path)?.split(' ')
 }
 
 /**
  * Whether a click opens each of `files`, for their cards; undefined for one while the system is being
- * asked, and `ready` is called once it has answered.
+ * asked, and `ready` is called once it has answered. Where asking failed, as on a machine too busy to run
+ * PowerShell, the next drawing asks again.
  */
 export function openings ($: Engine, files: { path: string; stat: FsStat }[], ready: () => void): (boolean | undefined)[] {
   const keyOf = (file: { path: string; stat: FsStat }) => `${file.path}\n${file.stat.mtimeMs}`
   const asked = files.filter(file => file.stat.kind === 'file' && isOpenable(file.path) && !known.has(keyOf(file)))
   if (asked.length > 0) {
-    const asking = openersOf($, [...new Set(asked.map(file => file.path))]).catch(error => (isCutOff(error) ? undefined : new Map<string, Opener>())).then(openers => {
+    const asking = openersOf($, [...new Set(asked.map(file => file.path))]).catch(error => (isCutOff(error) ? 'cut off' : 'failed')).then(openers => {
       for (const file of asked) {
         if (known.get(keyOf(file)) !== asking) continue
-        // Cut off with the drawing that asked, it is asked again for the next.
-        if (openers === undefined) known.delete(keyOf(file))
+        if (typeof openers === 'string') known.delete(keyOf(file))
         else known.set(keyOf(file), openers.get(file.path) !== undefined)
       }
-      ready()
+      // Cut off with its drawing, it is asked again at once; a failure would only repeat.
+      if (openers !== 'failed') ready()
     })
     for (const file of asked) {
       if (known.size >= KEPT) known.delete(known.keys().next().value!)
