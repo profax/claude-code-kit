@@ -649,6 +649,60 @@ test('in a resumed session a card under the transcript clears its last reply, pr
   expect(await cardRows(first)).toEqual({ top: 7, bottom: 15, lines: 7 })
 })
 
+/** The copies of other replies' cards a row draws over itself: where each stands against the row's foot. */
+const copiesOf = async (row: Awaited<ReturnType<typeof shownAt>>) =>
+  (await row.findAll({ type: 'Box' })).filter(box => box.props.position === 'absolute').map(box => box.props.bottom)
+
+test('a row drawn before the reply above it is drawn again with that reply\'s card, and without it once the card has left', async ($, on) => {
+  // Seen in Claude Code 2.1.358 after a reload of the plugin and after a scroll: a row was drawn while
+  // the reply above it was still being read. The card had holes where the row lay over it, or showed twice.
+  const w = world(on)
+  const drawings = new Map<string, number>()
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+    drawings.set(e.requestId, (drawings.get(e.requestId) ?? 0) + 1)
+    return next(e)
+  })
+  await startSession($)
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', undefined)
+  const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 19, of: 20 })
+  expect(await copiesOf(below)).toEqual([])
+  await ui.redraw({ text: 'Mira src/app.ts', isFirstOfReply: true, onScreen: { first: 0, last: 0, of: 1 } })
+  await w.clock.settle()
+  expect(await cardRows(ui)).toEqual({ top: 1, bottom: 9, lines: 7 })
+  expect(await copiesOf(below)).toEqual([20 + 1 - 1 - 8])
+  // With room over its path the card moves there, and no row under the reply draws it any more.
+  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 19, of: 20 })
+  await w.clock.settle()
+  expect(await cardRows(ui)).toMatchObject({ top: -8, bottom: 0 })
+  expect(await copiesOf(below)).toEqual([])
+  // The drawings end: a second later there is no more of them.
+  const drawn = [...drawings]
+  await w.clock.advance(1000)
+  expect([...drawings]).toEqual(drawn)
+  expect(Math.max(...drawings.values())).toBeLessThan(8)
+})
+
+test('a row the engine has dropped without saying so, a card drawn over it, is not waited for', async ($, on) => {
+  const w = world(on)
+  let drawings = 0
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+    drawings++
+    return next(e)
+  })
+  await startSession($)
+  const ui = await shownAt($, 'a-1', 'Mira src/app.ts', { first: 0, last: 0, of: 1 })
+  const below = await shownAt($, 'a-2', 'Nada que ver aquí', { first: 0, last: 19, of: 20 })
+  await w.clock.settle()
+  expect(await copiesOf(below)).toEqual([20 + 1 - 1 - 8])
+  await below.unmount()
+  await shownAt($, 'a-0', 'Nada que ver aquí', { first: 10, last: 19, of: 20 })
+  await w.clock.advance(1000)
+  expect(await cardRows(ui)).toMatchObject({ top: -8, bottom: 0 })
+  const drawn = drawings
+  await w.clock.advance(5000)
+  expect(drawings).toBe(drawn)
+})
+
 test('after a /clear the rows that filled the screen are gone, and the card opens under the path', async ($, on) => {
   world(on)
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
