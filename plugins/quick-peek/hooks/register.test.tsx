@@ -77,6 +77,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
     const pairs = e.argv[0] === 'osascript' ? e.argv.slice(5) : e.argv[0] === 'sh' && e.argv[2]!.includes('xdg-mime') ? e.argv.slice(4) : undefined
     const extensions = e.init?.env?.QUICK_PEEK_EXTENSIONS
     if (pairs || extensions !== undefined) {
+      if (failing.includes(e.argv[0]!)) return { value: { exitCode: 1, stdout: '', stderr: 'out of memory', isStdoutTruncated: false, isStderrTruncated: false } }
       const names = pairs ? pairs.filter((_, i) => i % 2 === 1) : extensions!.split(' ')
       const program = !pairs ? 'explorer.exe' : platform === 'macos' ? 'open' : opener
       const lines = names.map(name => (without.some(end => name.endsWith(end)) ? '-' : program))
@@ -633,6 +634,15 @@ test('a session starts without waiting for the list of plugins', async ($, on) =
   await startSession($)
   await w.clock.settle()
   expect(w.runs).toContainEqual(['claude', 'plugin', 'list', '--json'])
+})
+
+test('on Windows a question that failed is asked again by the next click', async ($, on) => {
+  const failing = ['powershell.exe']
+  const w = world(on, { platform: 'windows', failing })
+  await startSession($, WIN_ROOT)
+  expect((await clicked($, w, WIN_VIDEO, NARROW)).click).toEqual([['explorer.exe', '/select,', WIN_VIDEO]])
+  failing.pop()
+  expect((await clicked($, w, WIN_VIDEO, NARROW)).click).toEqual([['explorer.exe', WIN_VIDEO]])
 })
 
 test('a click opens the path; an alt-click asks the file manager to select it', async ($, on) => {
