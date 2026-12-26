@@ -28,6 +28,9 @@ export type Place = { top: number; lines: number } | { under: number; lines: num
  */
 export type Spot = { above: number; lines: number; enough: number }
 
+/** A row drawn after a reply: its lines, and how many there are from the reply's foot to its own. */
+type Reach = { id: string; rows: number; foot: number }
+
 /** A row's id in the ledger: its `requestId`, marked for a tool's result, drawn under its call's. */
 export const rowIdOf = (e: { component: string; requestId: string }) => e.component === 'ToolResult' ? `result-${e.requestId}` : e.requestId
 
@@ -44,10 +47,19 @@ export class Ledger {
   screenRows = 40
   /** The rows drawn since `startRecount`, while one runs. */
   #redrawn: Set<string> | undefined
+  /** Worked out of the rows and kept until one changes: every row drawn asks for it of every reply with a link. */
+  #replaced: Set<string> | undefined
+  readonly #after = new Map<string, Reach[]>()
+
+  #changed () {
+    this.#replaced = undefined
+    this.#after.clear()
+  }
 
   /** Forgets every row: the transcript is drawn anew. */
   clear () {
     this.rows.clear()
+    this.#changed()
   }
 
   /** Notes a transcript row before the first await, so in the transcript's order; true if it has moved. */
@@ -59,20 +71,23 @@ export class Ledger {
     const row = this.rows.get(rowId)
     if (!row) {
       this.moves++
+      this.#changed()
       this.rows.set(rowId, { component: e.component, seen: this.seenRows++, drawnAt: this.seenRows, onScreen, ...(e.component === 'UserMessage' && { text: e.props.text }) })
       return true
     }
+    if (row.drawnAt !== this.seenRows) this.#changed()
     row.drawnAt = this.seenRows
     if (row.onScreen?.first === onScreen?.first && row.onScreen?.last === onScreen?.last && row.onScreen?.of === onScreen?.of && (row.onScreen === null) === (onScreen === null)) return false
     row.onScreen = onScreen
     this.moves++
+    this.#changed()
     return true
   }
 
   /** Whether more lines are noted as on screen than the screen holds: some rows have left it unannounced. */
   isCrowded () {
     let all = 0
-    for (const [id, row] of this.rows) if (row.onScreen && !this.isReplaced(id, row)) all += row.onScreen.last - row.onScreen.first + 1
+    for (const [id, row] of this.rows) if (row.onScreen && !this.isReplaced(id)) all += row.onScreen.last - row.onScreen.first + 1
     return all > this.screenRows - MIN_BOTTOM_ROWS
   }
 
@@ -96,6 +111,7 @@ export class Ledger {
       row.onScreen = undefined
       hasGone = true
     }
+    if (hasGone) this.#changed()
     return hasGone
   }
 
@@ -106,17 +122,25 @@ export class Ledger {
    * queue has an id of its own, another each time it is drawn anew, until it is sent: the next prompt
    * row with its text replaces it. Its last place on screen would inflate the count of lines.
    */
-  isReplaced (requestId: string, row: Seen) {
-    if (requestId === 'placeholder') return this.seenRows > row.drawnAt
-    if (row.text !== undefined) {
-      for (const other of this.rows.values()) if (other.text === row.text && other.seen >= row.drawnAt) return true
-      return false
+  isReplaced (requestId: string) {
+    return (this.#replaced ??= this.#findReplaced()).has(requestId)
+  }
+
+  #findReplaced () {
+    const lastByText = new Map<string, number>()
+    let lastGroupOrEnd = -1
+    for (const row of this.rows.values()) {
+      if (row.text !== undefined) lastByText.set(row.text, Math.max(row.seen, lastByText.get(row.text) ?? -1))
+      if (row.component === 'TurnDuration' || row.component === 'ToolGroup') lastGroupOrEnd = Math.max(row.seen, lastGroupOrEnd)
     }
-    if (!requestId.startsWith('collapsed-toolu_')) return false
-    for (const other of this.rows.values()) {
-      if ((other.component === 'TurnDuration' || other.component === 'ToolGroup') && other.seen >= row.drawnAt) return true
+    const replaced = new Set<string>()
+    for (const [id, row] of this.rows) {
+      const isGone = id === 'placeholder' ? this.seenRows > row.drawnAt
+        : row.text !== undefined ? lastByText.get(row.text)! >= row.drawnAt
+          : id.startsWith('collapsed-toolu_') && lastGroupOrEnd >= row.drawnAt
+      if (isGone) replaced.add(id)
     }
-    return false
+    return replaced
   }
 
   /**
@@ -135,7 +159,7 @@ export class Ledger {
     let isFull = false
     for (const [id, row] of this.rows) {
       const shown = row.onScreen
-      if (shown === undefined || this.isReplaced(id, row)) continue
+      if (shown === undefined || this.isReplaced(id)) continue
       // A row off screen, or one cut at the top, means the transcript fills the screen and sits at
       // its foot.
       if (shown === null || shown.first > 0) isFull = true
@@ -201,12 +225,15 @@ export class Ledger {
    * Empty while the reply's foot is not on screen.
    */
   after (requestId: string) {
+    const known = this.#after.get(requestId)
+    if (known) return known
     const me = this.rows.get(requestId)
-    const reach: { id: string; rows: number; foot: number }[] = []
+    const reach: Reach[] = []
+    this.#after.set(requestId, reach)
     if (!me?.onScreen || me.onScreen.last !== me.onScreen.of - 1) return reach
     let foot = 0
     for (const [id, row] of this.rows) {
-      if (row.seen <= me.seen || row.onScreen === undefined || this.isReplaced(id, row)) continue
+      if (row.seen <= me.seen || row.onScreen === undefined || this.isReplaced(id)) continue
       if (row.onScreen === null || row.onScreen.first > 0) break
       foot += row.onScreen.of
       reach.push({ id, rows: row.onScreen.of, foot })
