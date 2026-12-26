@@ -191,6 +191,11 @@ test('a file that keeps secrets by its name shows no lines; its sample does', ()
   expect(['.env.example', '.env.sample', '.env.template', '.env.dist'].map(isText)).toEqual([true, true, true, true])
 })
 
+test('an .env file named for what it is for shows no lines; its sample does', () => {
+  expect(['prod.env', 'app.prod.env', 'Staging.ENV', '.env-prod', '.env_prod', '.envrc'].filter(isText)).toEqual([])
+  expect(['example.env', 'app.example.env', 'app-sample.env', '.env-example', 'env.ts', 'environment.md'].filter(name => !isText(name))).toEqual([])
+})
+
 test('the card of a .env file names it and shows none of its lines', async ($, on) => {
   world(on)
   await startSession($)
