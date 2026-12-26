@@ -101,7 +101,7 @@ function world (on: On, { env = {}, cwd, cwdError, failing = [], platform = 'lin
   const asked = (path: string) => path.replace(/^\/.*\/(?=[A-Za-z]:\\)/, '')
   on('fs.stat', ($, e) => {
     const path = asked(e.path)
-    if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false } }
+    if (path.endsWith('.png')) return { value: { kind: 'file' as const, size: pngBytes(path), mtimeMs: 0, isLink: false, realPath: path } }
     const kind = platform === 'macos' && path === '/System/Library/CoreServices' ? 'dir' : there[path]
     if (!kind) return { deny: `ENOENT: ${path}` }
     return { value: { kind, size: path === SOURCE || path === WIN_SOURCE || path.endsWith('.html') ? CODE.length : path === ENV ? 29 : 12 * 1024 * 1024, mtimeMs: 0, isLink: (files[path] ?? path) !== path, realPath: files[path] ?? path } }
@@ -288,7 +288,7 @@ test('on Linux a file only GLib has a program for is opened by it', async ($, on
 })
 
 for (const platform of ['windows', 'wsl'] as const) {
-  test(`${platform === 'wsl' ? 'under WSL' : 'on Windows'} a path Explorer would cut at its comma, and run the first part of, is only shown, in quotes`, async ($, on) => {
+  test(`${platform === 'wsl' ? 'under WSL' : 'on Windows'} a path Explorer would cut at its comma, and run the first part of, is only shown, by the system's own call`, async ($, on) => {
     const path = platform === 'windows' ? `${WIN_HOME}\\setup.cmd,notes.txt` : '/Users/ana/setup.cmd,notes.txt'
     const w = world(on, { platform, files: { [path]: path } })
     await startSession($, platform === 'windows' ? WIN_ROOT : undefined)

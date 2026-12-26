@@ -58,15 +58,22 @@ export function forgetSystem () {
   known = undefined
 }
 
-// Explorer cuts its command line at commas and puts in variables, inside a path too: a click on
-// `setup.cmd,notes.txt` runs `setup.cmd`. Such a path goes to it in quotes, which only PowerShell can put
-// around a part of an argument, and is never opened.
+// Explorer cuts its command line at commas, puts in variables and reads `%20` as a space, inside a path
+// too: a click on `setup.cmd,notes.txt` runs `setup.cmd`. Such a path is never opened, and is shown by the
+// system's call for that, which takes it as it is.
 const CUT = /[,%"]/
 
 /** Whether Explorer would take the Windows path for another. */
 export const isCutByExplorer = (path: string) => CUT.test(path)
 
-const SELECT = `Start-Process explorer.exe -ArgumentList ('/select,"' + $env:EXPLORER_PATH + '"')`
+const SELECT = String.raw`
+$ErrorActionPreference = 'Stop'
+$shell = Add-Type -PassThru -Name Select -Namespace ClaudeCodeKit -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] public static extern void SHParseDisplayName(string path, IntPtr bind, out IntPtr item, uint asked, out uint found); [DllImport("shell32.dll", PreserveSig = false)] public static extern void SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr items, uint flags);'
+$item = [IntPtr]::Zero
+$found = [uint32]0
+$shell::SHParseDisplayName($env:EXPLORER_PATH, [IntPtr]::Zero, [ref]$item, 0, [ref]$found)
+$shell::SHOpenFolderAndSelectItems($item, 0, [IntPtr]::Zero, 0)
+`
 
 /** Shows a Windows path in Explorer: opened when `isOpening`, else selected in its folder. */
 async function showInExplorer ($: Engine, path: string, isOpening: boolean) {
