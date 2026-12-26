@@ -175,7 +175,7 @@ and both plugins.
   one again when it is hovered. On Windows and under WSL, a window that fails
   is tried again after five minutes instead of never.
 - **quick-peek**: a card writes every cell it covers, so the transcript no
-  longer shows through beside a file's lines, and its title sits on a grey
+  longer shows through beside a file's lines, and its title sits on a gray
   that reads in a light theme as in a dark one. A reply with a long run of
   punctuation no longer holds the screen.
 - **quotaline**: a profile set by `CLAUDE_CONFIG_DIR` reads its own keychain
