@@ -1162,6 +1162,15 @@ test('a file of the project is a link Claude Code opens beside the transcript, a
   expect((await ui.findAll({ type: 'Text' })).filter(text => text.props.underline === true)).toHaveLength(2)
 })
 
+test('under WSL the card of a file that opens beside the transcript does not name Alt-click, which does nothing there', async ($, on) => {
+  world(on, { platform: 'wsl', version: '2.1.335' })
+  await startSession($)
+  const wide = await reply($, 'See src/app.ts', WIDE)
+  expect(await addressesIn(wide)).toEqual([`file://${SOURCE}`])
+  expect(await wide.find({ type: 'Text', text: /app\.ts · .* · click: open beside *$/ })).toBeDefined()
+  expect(await wide.find({ type: 'Text', text: /Alt-click/ })).toBeUndefined()
+})
+
 test('a path the view would not open stays a link to the file manager', async ($, on) => {
   world(on, { version: '2.1.358' })
   await startSession($)
