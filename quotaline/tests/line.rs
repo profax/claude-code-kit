@@ -757,6 +757,23 @@ fn subscription_session_adds_nothing_to_the_day() {
 }
 
 #[test]
+fn subscription_session_idle_past_its_resets_adds_nothing_to_the_day() {
+    // Once its windows have reset, Claude Code leaves them out of an idle
+    // session's data, and the store has forgotten the session's numbers
+    let home = Home::new();
+    let now = Timestamp::now().as_second();
+    home.line(&paid_session("a", 0.0));
+    let mut session = event("a", 1000, 5.0, now - 60);
+    session["cost"]["total_cost_usd"] = json!(12.74);
+    home.line(&session);
+    home.line(&event("b", 1000, 1.0, now + 7 * 86_400));
+    let line = home.line(&paid_session("a", 12.74));
+    assert!(!line.contains('$'), "{line}");
+    let line = home.line(&paid_session("c", 0.0));
+    assert!(!line.contains('$'), "{line}");
+}
+
+#[test]
 fn cleared_subscription_session_adds_nothing_to_the_day() {
     // After /clear the session has a new id, its cost carries what the
     // process has spent, and its data has no limits until its next response
