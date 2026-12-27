@@ -8,6 +8,7 @@ body:
       options:
         - image-preview
         - quick-peek
+        - security
         - quotaline
     validations:
       required: true

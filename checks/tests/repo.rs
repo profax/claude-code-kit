@@ -1,5 +1,5 @@
 //! What must not get into the repository, in any tracked file or commit
-//! message: text in Russian outside the Russian README, a path into
+//! message: text in Russian outside the files written in it, a path into
 //! somebody's home folder, and tool signatures in commits. And the facts
 //! written down in several files, which must agree. Review misses these; a
 //! test does not.
@@ -9,8 +9,12 @@ use std::process::Command;
 
 use serde_json::Value;
 
+/// The skill's map of Russian regulations. The acts exist only in Russian, and
+/// a report has to use their exact terms.
+const RUSSIAN_ACTS: &str = "plugins/security/skills/security/references/ru-norms.md";
+
 /// The only files written in Russian.
-const RUSSIAN: &[&str] = &["README.ru.md"];
+const RUSSIAN: &[&str] = &["README.ru.md", RUSSIAN_ACTS];
 
 /// Cyrillic that belongs where it is: `(file, text)`. The link to the Russian
 /// README, and test data for prompts typed in Russian, where a letter's width
@@ -116,6 +120,22 @@ fn plugins() -> Vec<String> {
     found
 }
 
+/// The plugins with code of their own, which started from the same MIT code
+/// and share modules. The others hold only a skill.
+fn hook_plugins() -> Vec<String> {
+    let listed = git(&["ls-files", "-z", "plugins"]);
+    let found: Vec<String> = plugins()
+        .into_iter()
+        .filter(|plugin| {
+            listed
+                .split('\0')
+                .any(|name| name.starts_with(&format!("{plugin}/hooks/")))
+        })
+        .collect();
+    assert!(found.len() >= 2, "fewer than two plugins with hooks");
+    found
+}
+
 fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     parts.len() == 3
@@ -157,7 +177,7 @@ fn real_home<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
 }
 
 #[test]
-fn russian_stays_in_the_russian_readme() {
+fn russian_stays_in_the_files_written_in_it() {
     let mut found = vec![];
     for (name, text) in tracked() {
         if RUSSIAN.contains(&name.as_str()) {
@@ -329,14 +349,14 @@ fn one_version_for_the_kit() {
     );
 }
 
-/// The plugins started from MIT code whose notice must go with every copy.
-/// An installed plugin is a copy of its own folder, so each folder carries
-/// the notice, the same as `plugins/LICENSE`.
+/// The plugins with hooks started from MIT code whose notice must go with
+/// every copy. An installed plugin is a copy of its own folder, so each folder
+/// carries the notice, the same as `plugins/LICENSE`.
 #[test]
 fn each_plugin_carries_the_license_notice() {
     let notice = read("plugins/LICENSE");
     let listed = git(&["ls-files", "-z", "plugins"]);
-    let wrong: Vec<String> = plugins()
+    let wrong: Vec<String> = hook_plugins()
         .into_iter()
         .map(|plugin| format!("{plugin}/LICENSE"))
         .filter(|file| {
@@ -350,7 +370,7 @@ fn each_plugin_carries_the_license_notice() {
     );
 }
 
-/// Modules both plugins need. Each plugin installs as a folder of its own and
+/// Modules both plugins with hooks need. Each plugin installs as a folder of its own and
 /// can't import from the other, so each carries a copy, and a fix made in one
 /// copy must reach the other.
 const SHARED_MODULES: [&str; 8] = [
@@ -365,10 +385,10 @@ const SHARED_MODULES: [&str; 8] = [
 ];
 
 #[test]
-fn shared_modules_are_the_same_in_each_plugin() {
+fn shared_modules_are_the_same_in_each_plugin_with_hooks() {
     let mut wrong = Vec::new();
     for module in SHARED_MODULES {
-        let copies: Vec<(String, Option<String>)> = plugins()
+        let copies: Vec<(String, Option<String>)> = hook_plugins()
             .into_iter()
             .map(|plugin| format!("{plugin}/hooks/{module}"))
             .map(|file| {
@@ -376,7 +396,6 @@ fn shared_modules_are_the_same_in_each_plugin() {
                 (file, text)
             })
             .collect();
-        assert!(copies.len() >= 2, "fewer than two plugins carry {module}");
         let first = &copies[0].1;
         if first.is_none() || copies.iter().any(|(_, text)| text != first) {
             wrong.push(module);
@@ -386,6 +405,84 @@ fn shared_modules_are_the_same_in_each_plugin() {
         wrong.is_empty(),
         "missing or not the same in every plugin: {wrong:?}"
     );
+}
+
+const SKILL: &str = "plugins/security/skills/security";
+
+/// Claude opens a reference only by the path SKILL.md gives: a file it doesn't
+/// name is never read, and a name without a file stops a review halfway.
+#[test]
+fn the_skill_names_each_of_its_references() {
+    let skill = read(&format!("{SKILL}/SKILL.md"));
+    let mut named: Vec<String> = skill
+        .match_indices("references/")
+        .map(|(at, _)| {
+            let rest = &skill[at..];
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || "/-.".contains(c)))
+                .unwrap_or(rest.len());
+            rest[..end].trim_end_matches('.').to_owned()
+        })
+        .collect();
+    named.sort();
+    named.dedup();
+    let mut kept: Vec<String> = git(&["ls-files", "-z", SKILL])
+        .split('\0')
+        .filter_map(|name| name.strip_prefix(&format!("{SKILL}/")))
+        .filter(|name| *name != "SKILL.md")
+        .map(str::to_owned)
+        .collect();
+    kept.sort();
+    assert!(!kept.is_empty(), "no references tracked under {SKILL}");
+    assert_eq!(named, kept, "named in SKILL.md against the tracked files");
+}
+
+/// The ASVS list is OWASP's, under CC BY-SA 4.0: every copy must name the
+/// source, the copyright, the license and the changes, and an installed plugin
+/// is a copy of its own folder. ASVS 5.0.0 has 70 requirements at Level 1 and
+/// 183 at Level 2; the skill promises all of them.
+#[test]
+fn the_asvs_list_is_whole_and_carries_its_license() {
+    let text = read(&format!("{SKILL}/references/asvs-l1-l2.md"));
+    let header = text.split("\n## ").next().unwrap_or_default();
+    for needed in [
+        "SPDX-License-Identifier: CC-BY-SA-4.0",
+        "https://github.com/OWASP/ASVS",
+        "The OWASP Foundation",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+        "without\nwarranties",
+        "Changes from the original:",
+    ] {
+        assert!(
+            header.replace('\r', "").contains(needed),
+            "the header lacks {needed:?}"
+        );
+    }
+    let mut ids = vec![];
+    let mut levels = [0, 0];
+    for line in text.lines().filter_map(|line| line.strip_prefix("- **")) {
+        let (id, rest) = line.split_once("** (L").expect("an id and a level");
+        match rest.split_once(") Verify ").map(|(level, _)| level) {
+            Some("1") => levels[0] += 1,
+            Some("2") => levels[1] += 1,
+            _ => panic!("{id} has no level or no text"),
+        }
+        ids.push(id);
+    }
+    assert_eq!(levels, [70, 183], "requirements at Levels 1 and 2");
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 253, "an id repeats");
+
+    let license = read("plugins/security/LICENSE").replace('\r', "");
+    assert!(
+        license.contains(&read("LICENSE").replace('\r', ""))
+            && license.contains("https://creativecommons.org/licenses/by-sa/4.0/")
+            && license.contains("skills/security/references/asvs-l1-l2.md"),
+        "plugins/security/LICENSE must hold the MIT text and name the CC BY-SA file"
+    );
+    let manifest = json("plugins/security/.claude-plugin/plugin.json");
+    assert_eq!(manifest["license"], "MIT AND CC-BY-SA-4.0");
 }
 
 /// The anchor GitHub gives a Markdown heading: lower case, spaces as

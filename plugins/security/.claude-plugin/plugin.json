@@ -1,0 +1,22 @@
+{
+  "name": "security",
+  "version": "0.1.20",
+  "description": "A skill that checks a project against OWASP ASVS 5.0: the code, the live servers and the path from a commit to production, with evidence for every verdict.",
+  "license": "MIT AND CC-BY-SA-4.0",
+  "author": {
+    "name": "Oleg Smirnov",
+    "url": "https://github.com/profax"
+  },
+  "homepage": "https://github.com/profax/claude-code-kit#security",
+  "repository": "https://github.com/profax/claude-code-kit",
+  "keywords": [
+    "security",
+    "owasp",
+    "asvs",
+    "code-review",
+    "skill"
+  ],
+  "engines": {
+    "claude-code": ">=2.1.325"
+  }
+}

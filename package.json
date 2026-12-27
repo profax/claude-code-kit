@@ -3,7 +3,7 @@
   "private": true,
   "description": "Checks for the plugins, on the oldest Claude Code they support",
   "scripts": {
-    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/image-preview && claude plugin validate --strict plugins/quick-peek",
+    "validate": "claude plugin validate --strict . && claude plugin validate --strict plugins/image-preview && claude plugin validate --strict plugins/quick-peek && claude plugin validate --strict plugins/security",
     "test": "claude plugin test plugins/image-preview && claude plugin test plugins/quick-peek",
     "typecheck": "tsc -p plugins/image-preview && tsc -p plugins/quick-peek"
   },

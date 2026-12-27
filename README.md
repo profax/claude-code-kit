@@ -10,9 +10,9 @@
 
 </div>
 
-Three additions to Claude Code in the terminal: look at a pasted image before
-you send it, peek into a file a reply names, and keep your limits in the
-status line.
+Four additions to Claude Code: look at a pasted image before you send it, peek
+into a file a reply names, have Claude check your project's security, and keep
+your limits in the status line.
 
 ![A pasted image previewed above the prompt, with the status line below](docs/screenshot.png)
 
@@ -20,12 +20,14 @@ status line.
 |---|---|
 | [image-preview](#image-preview) | Hover `[Image #N]` to see the picture |
 | [quick-peek](#quick-peek) | Paths in replies become links with a preview card |
+| [security](#security) | Claude checks your project against the OWASP ASVS security standard |
 | [quotaline](#quotaline) | Status line: context, limits, time until they reset |
 
-All three run on macOS, Linux, Windows and WSL. The plugins work by
-hovering, so they need Claude Code's fullscreen interface, which
-`/tui fullscreen` turns on, and a terminal that passes mouse movement to
-programs. quotaline runs in any terminal.
+image-preview, quick-peek and quotaline run on macOS, Linux, Windows and WSL.
+The first two work by hovering, so they need Claude Code's fullscreen
+interface, which `/tui fullscreen` turns on, and a terminal that passes mouse
+movement to programs. quotaline runs in any terminal. security is a skill, a
+set of instructions for Claude, and doesn't depend on the terminal.
 
 The parts don't depend on each other. Install the ones you want.
 
@@ -40,15 +42,17 @@ ImageMagick.
 /plugin marketplace add profax/claude-code-kit
 /plugin install image-preview@claude-code-kit
 /plugin install quick-peek@claude-code-kit
+/plugin install security@claude-code-kit
 ```
 
-Then run `/tui fullscreen` once: Claude Code gets the mouse pointer from the
-terminal only in its fullscreen interface, and it keeps that setting.
+For image-preview and quick-peek, run `/tui fullscreen` once: Claude Code gets
+the mouse pointer from the terminal only in its fullscreen interface, and it
+keeps that setting.
 
-If you already have an `image-preview` or `quick-peek` from another marketplace,
-the one from this kit most likely won't load. When plugins share a name, Claude
-Code loads only the one listed first under `enabledPlugins` in its
-`settings.json`, usually the one you installed first.
+If you already have an `image-preview`, `quick-peek` or `security` plugin from
+another marketplace, the one from this kit most likely won't load. When plugins
+share a name, Claude Code loads only the one listed first under `enabledPlugins`
+in its `settings.json`, usually the one you installed first.
 
 If this kit's `quick-peek` doesn't load, its `image-preview` asks what to do when
 Claude Code starts, and the other way around. "Remove the other" uninstalls the
@@ -57,10 +61,11 @@ Claude Code. "Keep both" leaves things as they are: this kit's plugin still won'
 load, and you won't be asked again. If this kit's plugin is listed first, it
 loads and asks whether to remove the other one.
 
-If neither plugin from this kit loads, you won't see the question. Uninstall the
-plugin from the other marketplace yourself with `claude plugin uninstall
-<name>@<marketplace>` and restart Claude Code. `claude plugin list` shows the
-marketplace of each plugin.
+The question never comes up for `security`, and it doesn't come up at all if
+neither `quick-peek` nor `image-preview` from this kit loads. In those cases,
+uninstall the plugin from the other marketplace yourself with `claude plugin
+uninstall <name>@<marketplace>` and restart Claude Code. `claude plugin list`
+shows the marketplace of each plugin.
 
 In tmux 3.7b hovering works with tmux's default settings. If it does nothing
 in your tmux, try adding `set -g mouse on` to `~/.tmux.conf` and running
@@ -314,6 +319,46 @@ A `file://` address also becomes a link if the file exists, whether it's a bare
 address, in angle brackets or behind link text. Clicking it works the same way.
 Web links stay the way Claude Code draws them.
 
+## security
+
+Ask Claude whether your project is secure, or type `/security:security`. The
+skill gives Claude a published list to check the project against: 253
+requirements of the [OWASP Application Security Verification
+Standard](https://github.com/OWASP/ASVS) (ASVS) 5.0. They are its Levels 1 and
+2, which suit most applications; Level 3, for the most sensitive ones, isn't
+included. Four more requirements cover what ASVS leaves out:
+
+- the tokens your server issues, such as sessions, API keys and password reset
+  links, are stored only as hashes;
+- the JavaScript on your site is regularly compared with the hashes of what you
+  deployed;
+- every domain you own has SPF and DMARC records, and DKIM if it sends mail, so
+  that mail servers can reject messages others send in its name;
+- programs use post-quantum key exchange in the TLS connections they open, so
+  that traffic recorded today can't be decrypted by a quantum computer later.
+
+Claude picks the requirements that fit the project: about 40 for a static site,
+about 110 for a site edited in an admin panel, about 200 for an app with user
+accounts. It writes a one-page threat model (what an attacker could want and how
+they could get in), then checks the code, the live servers and everything
+between a commit and production. The report backs up every verdict with
+evidence: lines of code, or a command and its output. Then you decide what to
+fix.
+
+The skill can also answer a customer's security questionnaire and check how a
+program is developed and released. For projects that handle the personal data of
+people in Russia or will be listed in the Russian software registry, it also has
+an overview of Russian regulations, in Russian.
+
+Before you start:
+
+- Check only systems you own or have permission to test.
+- A full review of an app with user accounts is long. Claude splits it among
+  several subagents, which uses up your limits faster. To narrow the review,
+  name one part of the app, such as sign-in.
+- Claude can miss vulnerabilities. The report isn't a certificate, and it
+  doesn't replace a penetration test.
+
 ## quotaline
 
 ```
@@ -397,19 +442,27 @@ limits of any subscription login on the machine.
   clicks. On Linux the plugin runs `dbus-send` to check for a file manager that
   supports `org.freedesktop.FileManager1`, so the card mentions Alt-click only
   where it works.
-- Each plugin runs `claude plugin list --json` once when Claude Code starts,
-  to find a plugin from another marketplace with the same name as one of this
-  kit's. It runs `claude plugin uninstall` only when you choose Remove the
-  other. If you choose Keep both, the plugin that asked saves that in its own
-  store.
+- `image-preview` and `quick-peek` each run `claude plugin list --json` once
+  when Claude Code starts, to find a plugin from another marketplace with the
+  same name as one of the two. They run `claude plugin uninstall` only when you
+  choose Remove the other. If you choose Keep both, the plugin that asked saves
+  that in its own store.
+- `security` is a set of instructions and runs nothing itself. Claude does the
+  work: it reads files, runs commands and connects to your servers under your
+  permissions in Claude Code, as in any other session. The skill tells Claude
+  not to change anything on live servers and never to print secrets, only how
+  many there are and how long they are. Claude saves the threat model and the
+  report with your project's documents. In a public repository these files would
+  show attackers where to look, so until every vulnerability is fixed, the skill
+  tells Claude to ask you where else to save them.
 
-The plugins send nothing over the network. When a plugin can't do part of
-its work (quick-peek can't read a reply, image-preview can't read the prompt
-box or open its window), it does without that part and writes the cause to
-the Claude Code debug log, which `claude --debug` turns on. An image that
-can't be read shows the reason on its card. If the viewer or the
-default program can't open a file, the file manager shows it; if that can't
-start either, the click does nothing.
+image-preview and quick-peek send nothing over the network. When one can't do
+part of its work (quick-peek can't read a reply, image-preview can't read the
+prompt box or open its window), it does without that part and writes the cause
+to the Claude Code debug log, which `claude --debug` turns on. An image that
+can't be read shows the reason on its card. If the viewer or the default program
+can't open a file, the file manager shows it; if that can't start either, the
+click does nothing.
 
 ## Updates
 
@@ -441,12 +494,13 @@ then restart Claude Code:
 ```
 claude plugin update image-preview@claude-code-kit
 claude plugin update quick-peek@claude-code-kit
+claude plugin update security@claude-code-kit
 ```
 
 ## Known limitations
 
 - The fullscreen interface is a research preview in Claude Code. Without it
-  the plugins stay out of the way and draw nothing.
+  image-preview and quick-peek stay out of the way and draw nothing.
 - On Windows over SSH, Claude Code turns the fullscreen interface off. Use a
   local terminal there.
 - quick-peek links the paths in a reply's paragraphs and lists. A path in a
@@ -470,7 +524,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
 
 ## License
 
-[MIT](LICENSE). The plugins started from `image-preview` and `quick-peek` in
+[MIT](LICENSE), except one file. The list of requirements in the security
+plugin,
+[asvs-l1-l2.md](plugins/security/skills/security/references/asvs-l1-l2.md), is
+adapted from OWASP ASVS 5.0.0, © 2008-2025 The OWASP Foundation, and stays under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+`image-preview` and `quick-peek` started from the plugins of the same names in
 [better-claude](https://github.com/midudev/better-claude) by Miguel Ángel
 Durán, also MIT; its notice is in [plugins/LICENSE](plugins/LICENSE).
 

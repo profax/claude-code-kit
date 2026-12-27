@@ -9,8 +9,8 @@ Only the latest release gets fixes.
 quotaline reads the Claude Code login token to ask the subscription server
 for your limits. Taken from a release, it also asks `github.com` for the
 latest one once a day, sends nothing of yours with that, and replaces itself
-only with a newer release that came over HTTPS and matches its checksum. The
-plugins run programs on your machine, with paths taken
+only with a newer release that came over HTTPS and matches its checksum.
+`image-preview` and `quick-peek` run programs on your machine, with paths taken
 from the conversation: to read an image, to open it in the system viewer, to
 show a file in the file manager, and to open a file with its default program
 if its type can't be a program.

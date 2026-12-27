@@ -1,8 +1,8 @@
 # claude-code-kit
 
-Two Claude Code plugins (`plugins/`, TypeScript) and a status line
-(`quotaline/`, Rust). Read `CONTRIBUTING.md` first: it has the layout, the
-checks to run before a commit, and the conventions.
+Three Claude Code plugins (`plugins/`: two in TypeScript, and `security`, a
+skill) and a status line (`quotaline/`, Rust). Read `CONTRIBUTING.md` first:
+it has the layout, the checks to run before a commit, and the conventions.
 
 - The plugins must load on the Claude Code version pinned in `package.json`.
   Before you call an engine API, check that this version has it: one unknown
@@ -19,6 +19,9 @@ checks to run before a commit, and the conventions.
   same job warns that they may conflict and offers to keep only the kit's.
   It removes the other only after the user's yes, says what goes and from
   where, and never uninstalls another program: it tells how.
+- `plugins/security` says nothing about the projects, servers or customers it
+  was tried on. The requirements in its `asvs-l1-l2.md` keep the wording of the
+  OWASP release, and the file keeps its CC BY-SA 4.0 header.
 - User-facing text is plain American English: short, direct, no exclamation
   marks. `README.ru.md` mirrors `README.md`; change both in the same commit.
 - The repository's social preview (`docs/logo/social-preview.html`, its PNG)

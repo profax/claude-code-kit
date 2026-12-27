@@ -14,7 +14,7 @@ jobs:
     # newer $/ form would change nothing here
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
-  # One version for the whole kit: the tag, quotaline and both plugins. A
+  # One version for the whole kit: the tag, quotaline and the plugins. A
   # plugin's version pins what `/plugin update` offers, so a release that
   # forgot to raise it would reach nobody
   draft:
