@@ -1,7 +1,16 @@
 # Changelog
 
 Notable changes, newest first. One version covers the whole kit: quotaline
-and both plugins.
+and the plugins.
+
+## 0.1.21 (unreleased)
+
+- **security**: a new plugin with a skill that checks a project against the
+  OWASP Application Security Verification Standard 5.0, Levels 1 and 2, and
+  four requirements the standard lacks. It covers the code, the live servers
+  and everything between a commit and production, and its report backs up every
+  verdict with evidence. Install it with `/plugin install
+  security@claude-code-kit`.
 
 ## 0.1.20 (2026-12-27)
 
