@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md)
 
-<img src="docs/readme/header.en.png" alt="claude-code-kit. Image previews, file cards, and your limits in Claude Code">
+<img src="docs/readme/header.en.png" alt="claude-code-kit. Image previews, file cards, security reviews, and your limits in Claude Code">
 
 [![CI](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/profax/claude-code-kit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/profax/claude-code-kit)](https://github.com/profax/claude-code-kit/releases)
