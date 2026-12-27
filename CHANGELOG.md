@@ -3,7 +3,7 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and the plugins.
 
-## 0.1.21 (unreleased)
+## 0.1.21 (2026-12-27)
 
 - **security**: a new plugin with a skill that checks a project against the
   OWASP Application Security Verification Standard 5.0, Levels 1 and 2, and
