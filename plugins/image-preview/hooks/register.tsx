@@ -13,6 +13,7 @@ import { forgetSystem, isCutOff, show, systemOf } from './system'
 import type { System } from './system'
 import { graphicsOf } from './terminal'
 import type { Graphics } from './terminal'
+import { cellOf, thumbnailOf, thumbnailsIn } from './thumbnails'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import { forgetReaders, saidBy, write } from './readers'
 import type { Placed, Queued, Row, Sizes } from './ledger'
@@ -63,6 +64,8 @@ const sameIds = (a: readonly number[], b: readonly number[] = []) => a.length ==
 
 // Where the terminal shows no pictures the cards are painted in cells.
 let graphics: Graphics = 'none'
+// Whether Claude Code draws a thumbnail of its own under each image it lists.
+let thumbnailed = false
 let sessionId: string | undefined
 let folder: string | undefined
 let madeFolder: string | undefined
@@ -84,6 +87,8 @@ const cells = new Map<string, string>()
 // The column a token in a prompt's text starts at, by the target it opens a card as.
 const tokenColumns = new Map<string, number>()
 const views = new Map<number, string>()
+// The columns of the thumbnail Claude Code draws of an image, by id; the ledger has its rows.
+const thumbnailColumns = new Map<number, number>()
 const ledger = new Ledger()
 let movesShown = 0
 let draftIds: number[] = []
@@ -119,6 +124,7 @@ async function followSession ($: Engine) {
   cells.clear()
   views.clear()
   tokenColumns.clear()
+  thumbnailColumns.clear()
   await update($, pictures, () => ({}))
   await change($, () => null)
 }
@@ -292,8 +298,9 @@ let detecting: Promise<void> | undefined
  * a picture waits for it, since a resumed session draws its prompts before its start is over.
  */
 function detect ($: Engine) {
-  return (detecting ??= Promise.all([systemOf($), graphicsOf($)]).then(([found, shows]) => {
+  return (detecting ??= Promise.all([systemOf($), graphicsOf($), thumbnailsIn($)]).then(([found, shows, hasThumbnails]) => {
     system = found
+    thumbnailed = hasThumbnails(shows)
     sep = system === 'windows' ? '\\' : '/'
     graphics = shows
   }).catch(error => {
@@ -593,22 +600,51 @@ const isFromPrompt = (now: Shown) => /\/(sent|token):/.test(now.target)
 
 const closeChipCard = (now: Shown | null) => (now && !isFromPrompt(now) ? null : now)
 
-/** The columns beside a label that starts at `column` and is `length` wide: on its wider side, with a cell between. */
-function besideLabel (column: number, length: number) {
-  const after = column + length + 1
-  const isRight = ledger.screenColumns - after >= column - 1
-  const columns = Math.min(MAX_COLUMNS, isRight ? ledger.screenColumns - after : column - 1)
+/**
+ * The columns beside a label that starts at `column` and is `length` wide: on its wider side, with a
+ * cell between, and clear of the thumbnails, which end before column `from`.
+ */
+function besideLabel (column: number, length: number, from: number) {
+  const after = Math.max(column + length, from) + 1
+  const before = column - 1 - from
+  const isRight = ledger.screenColumns - after >= before
+  const columns = Math.min(MAX_COLUMNS, isRight ? ledger.screenColumns - after : before)
   return { left: isRight ? after : column - 1 - columns, columns }
 }
 
-const besideListed = () => besideLabel(LISTED_AT, '[Image #1]'.length).columns
+/** The column the thumbnails under sent prompt `rowId` end before; 0 without any. */
+function thumbnailsEnd (rowId: string) {
+  const widths = idsIn(ledger.rows.get(rowId)?.text ?? '').map(id => thumbnailColumns.get(id) ?? 0)
+  const widest = Math.max(0, ...widths)
+  return widest === 0 ? 0 : PROMPT_AT + widest
+}
+
+/**
+ * The rows Claude Code takes to list the images `ids`: one for each, and its thumbnail under it. Notes
+ * the thumbnails' sizes for the cards placed next.
+ */
+async function listRows ($: Engine, ids: readonly number[]) {
+  const all = await read($, pictures)
+  const cell = thumbnailed ? await cellOf($) : undefined
+  return ids.map(id => {
+    const picture = all[id]
+    if (!cell || !picture || 'error' in picture) return 1
+    const { columns, rows } = thumbnailOf(picture, ledger.screenColumns, cell)
+    thumbnailColumns.set(id, columns)
+    ledger.thumbnails.set(id, rows)
+    return 1 + rows
+  })
+}
+
+const sum = (numbers: readonly number[]) => numbers.reduce((all, one) => all + one, 0)
 
 /** The sizes the card of a picture can have; a picture not read yet is taken for as tall as can be. */
-function sizesOf (picture: Picture | undefined, id: number, target: string): Sizes {
+function sizesOf (picture: Picture | undefined, id: number, target: string, prompt: string): Sizes {
   const rowsIn = (columns: number) =>
     picture && !('error' in picture) ? pictureIn(picture, { columns, rows: MAX_ROWS }).rows + CARD_ROWS : MAX_ROWS
-  const columns = besideListed()
-  const beside = besideLabel(tokenColumns.get(target) ?? LISTED_AT, `[Image #${id}]`.length)
+  const from = thumbnailsEnd(prompt)
+  const { columns } = besideLabel(LISTED_AT, '[Image #1]'.length, from)
+  const beside = besideLabel(tokenColumns.get(target) ?? LISTED_AT, `[Image #${id}]`.length, from)
   return { columns, rows: rowsIn(columns), left: beside.left, sideColumns: beside.columns, sideRows: rowsIn(beside.columns) }
 }
 
@@ -616,7 +652,8 @@ function sizesOf (picture: Picture | undefined, id: number, target: string): Siz
 async function placeFor ($: Engine, id: number, target: string): Promise<Shown | null> {
   if (windowed) return { id, target, host: null, rows: 0, edge: 'window' }
   if (/\/chip:/.test(target)) return ledger.placeOf(id, target)
-  return ledger.placeOf(id, target, target.slice(0, target.indexOf('/')), sizesOf((await read($, pictures))[id], id, target))
+  const prompt = target.slice(0, target.indexOf('/'))
+  return ledger.placeOf(id, target, prompt, sizesOf((await read($, pictures))[id], id, target, prompt))
 }
 
 /**
@@ -632,11 +669,12 @@ async function chipsUnder ($: Engine, e: Row): Promise<RenderElement[]> {
   // The engine lists each stored image, read or not, in the order pasted.
   const listed = idsIn(text).filter(id => { const picture = all[id]; return picture && !('error' in picture && picture.error === NOT_STORED) })
   listed.sort((a, b) => a - b)
+  const rows = await listRows($, listed)
   const { Box, Client } = $.ui.resolve(e)
   return listed.flatMap((id, i) => 'error' in all[id]!
     ? []
     : [
-        <Box key={`under-${id}`} position="absolute" top={i - listed.length} left={LISTED_AT}>
+        <Box key={`under-${id}`} position="absolute" top={-sum(rows.slice(i))} left={LISTED_AT}>
           <Client key={`list:${id}`} module="./chip.tsx" width={`[Image #${id}]`.length} height={1} />
         </Box>
       ])
@@ -811,10 +849,11 @@ export const register: Register = (on) => {
     listed.sort((a, b) => a - b)
     const { Box, Client } = $.ui.resolve(e)
     const overlays: RenderElement[] = []
+    const rows = await listRows($, listed)
     listed.forEach((id, i) => {
       if ('error' in all[id]!) return
       overlays.push(
-        <Box key={`listed-${id}`} position="absolute" bottom={-1 - i} left={LISTED_AT}>
+        <Box key={`listed-${id}`} position="absolute" bottom={-1 - sum(rows.slice(0, i))} left={LISTED_AT}>
           <Client key={`sent:${id}`} module="./chip.tsx" width={`[Image #${id}]`.length} height={1} />
         </Box>
       )
