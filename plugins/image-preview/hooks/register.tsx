@@ -453,12 +453,12 @@ async function load ($: Engine, id: number) {
   await update($, pictures, all => ({ ...all, [id]: picture })).catch(() => undefined)
 }
 
-/** Opens the image in the system's viewer. */
-async function openImage ($: Engine, id: number) {
+/** Opens the image in the system's viewer, or with `isSelecting` shows it in the file manager. */
+async function openImage ($: Engine, id: number, isSelecting: boolean) {
   await detect($)
   const picture = (await read($, pictures))[id]
   const file = picture && !('error' in picture) ? picture.file : await fileOf($, id)
-  if (file) await show($, file, false)
+  if (file) await show($, file, isSelecting)
 }
 
 /**
@@ -506,6 +506,19 @@ function closeWindow () {
 const pictureIn = (picture: { width: number; height: number }, bounds: Bounds) =>
   fit(picture.width, picture.height, bounds.columns - CARD_COLUMNS, bounds.rows - CARD_ROWS)
 
+// As quick-peek's cards say it.
+const CLICKS = 'click: open, Alt-click: show in folder'
+
+/**
+ * The caption under a picture `columns` wide: what the image is and what the clicks do. Where that is
+ * wider than the picture the clicks stay and the format goes, as long as the card has `room` for them.
+ */
+function captionOf (what: string, label: string, columns: number, room: number) {
+  const whole = `${what} · ${CLICKS}`
+  const short = `${label} ${CLICKS}`
+  return whole.length <= columns ? whole : short.length <= room ? short : what
+}
+
 /**
  * The picture in a frame with its caption, as large as the bounds allow. The card lies over the
  * transcript, which shows through every cell left unwritten: so each line is written at full
@@ -528,7 +541,7 @@ function card ({ Box, Image, Raster, Text }: Ui, all: Record<string, Picture>, i
     for (const other of cells.keys()) if (other.startsWith(`${id}:`)) cells.delete(other)
     cells.set(key, painted)
   }
-  const caption = `${label} ${picture.format.toUpperCase()} · ${sizeOf(picture.bytes)}`
+  const caption = captionOf(`${label} ${picture.format.toUpperCase()} · ${sizeOf(picture.bytes)}`, label, columns, bounds.columns - CARD_COLUMNS)
   // A picture narrower than its caption is centered, with empty cells at its sides.
   const width = Math.max(columns, Math.min(caption.length, bounds.columns - CARD_COLUMNS))
   const side = (n: number) => n > 0 && <Text>{Array.from({ length: rows }, () => ' '.repeat(n)).join('\n')}</Text>
@@ -809,10 +822,10 @@ export const register: Register = (on) => {
     const site = chip[1] === 'list' ? ledger.hiddenPromptAbove(e.requestId) : e.requestId
     if (site === undefined) return result
     const target = chip[1] === 'list' ? `${site}/sent:${chip[2]}` : `${site}/${e.element}`
-    const data = e.data as { isOver?: unknown; isClicked?: unknown } | null
+    const data = e.data as { isOver?: unknown; isClicked?: unknown; isAlt?: unknown } | null
     // A card left open would lie over the viewer.
     if (data?.isClicked === true) {
-      void openImage($, Number(chip[2]))
+      void openImage($, Number(chip[2]), data.isAlt === true)
       await change($, () => null)
       return result
     }

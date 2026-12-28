@@ -194,9 +194,10 @@ Windows write the path with forward slashes (`/`), such as
 
 ## image-preview
 
-Paste an image and an `[Image #N]` chip appears above the prompt. Hover it to
-see the picture; click to open it in the system viewer. The same works on the
-prompts you already sent.
+Paste an image and an `[Image #N]` chip appears above the prompt. Hover over
+it to see the picture; click to open it in the system viewer, or Alt-click
+(Option-click on a Mac) to show the file in the file manager. The same works in
+prompts you've already sent.
 
 How the picture is shown depends on the terminal:
 
@@ -425,7 +426,7 @@ limits of any subscription login on the machine.
 - `image-preview` reads the images Claude Code stored for the session and
   writes resized copies next to them, in the session's temp folder. It runs
   ImageMagick, `sips` or PowerShell to read an image, and the system viewer
-  when you click. On Windows and under WSL it also keeps the window's helper,
+  or the file manager when you click. On Windows and under WSL it also keeps the window's helper,
   `image-preview-popup-2.dll`, in the Windows temp folder.
 - `quick-peek` reads the size, the date and the lines its card shows of the
   files a reply names, except the lines of files that hold secrets. Where the

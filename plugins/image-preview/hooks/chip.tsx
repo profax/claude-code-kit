@@ -1,6 +1,6 @@
 // The surface module of the pointer targets: a chip that says when the pointer is on it, so the
 // hooks module shows that image's card, and hides it when the pointer leaves; and when it is
-// clicked, so the hooks module opens the image.
+// clicked, with Alt or without, so the hooks module shows the image in its folder or opens it.
 import type { ClientModule } from 'claude-code'
 
 /** `label`, the chip's text; none (or no props), an unpainted region over a row the engine draws. */
@@ -19,7 +19,7 @@ const Chip: ClientModule<Props, { isOver: boolean; isPressed?: boolean }> = (pro
     if (event.type === 'up') {
       // A region not laid out yet (0 by 0) says nothing of where the pointer is.
       const isInside = surface.columns === 0 || (event.x >= 0 && event.y >= 0 && event.x < surface.columns && event.y < surface.rows)
-      if (surface.state?.isPressed && isInside) surface.post({ isOver: true, isClicked: true })
+      if (surface.state?.isPressed && isInside) surface.post({ isOver: true, isClicked: true, ...(event.alt && { isAlt: true }) })
       surface.setState({ isOver: isInside })
       return
     }
