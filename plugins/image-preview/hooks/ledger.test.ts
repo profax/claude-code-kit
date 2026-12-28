@@ -198,3 +198,28 @@ test('beside a label in the middle of the text a card smaller than over the prom
   noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 8, of: 9 }))
   expect(noted.placeOf(1, 'm-1/token:1', 'm-1', { ...WIDE, left: 91, sideColumns: 81, sideRows: 15 })).toMatchObject({ host: 'm-1', rows: 19, edge: 'first' })
 })
+
+test('beside its thumbnail a card is as large wherever the prompt stands, the prompt gone over the top row included', () => {
+  // The thumbnail's ten rows and the list's one: 18 rows are left to the replies and the prompt.
+  for (let above = 0; above <= 9; above += 3) {
+    const noted = ledger(36)
+    noted.thumbnails.set(1, 10)
+    noted.note(row('r-0', 'AssistantMessage', above === 0 ? null : { first: 40 - above, last: 39, of: 40 }))
+    noted.note(row('m-1', 'UserMessage', above === 0 ? null : { first: 0, last: 1, of: 2 }, '[Image #1]'))
+    noted.note(row('r-1', 'AssistantMessage', { first: 0, last: above === 0 ? 17 : 16 - above, of: 40 }))
+    const card = noted.placeOf(1, 'm-1/sent:1', 'm-1', { ...WIDE, left: 40, sideColumns: 132 })
+    expect(card).toMatchObject({ host: 'r-1', edge: 'last', lift: 1, left: 40, columns: 132 })
+    // Beside a prompt on screen the list's own row is not counted: the card may be a row lower.
+    expect(card!.rows).toBeGreaterThanOrEqual(27)
+  }
+})
+
+test('under a prompt just sent the card takes the empty rows below its thumbnail, or stands beside it', () => {
+  const noted = ledger(50)
+  noted.thumbnails.set(1, 10)
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  // Of the 43 rows five are the logo's, two the prompt's, eleven the list's and one is spare: 24.
+  const low: Sizes = { ...WIDE, rows: 20, sideRows: 20 }
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1', low)).toEqual({ id: 1, target: 'm-1/sent:1', host: 'm-1', rows: 24, edge: 'last', lift: -35, columns: 156 })
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1', { ...WIDE, left: 40, sideColumns: 132 })).toMatchObject({ host: 'm-1', rows: 37, lift: -35, left: 40, columns: 132 })
+})

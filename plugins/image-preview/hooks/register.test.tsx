@@ -37,7 +37,7 @@ const posix = (path: string) => path.replace(/^\/.*\/(?=[A-Za-z]:\\)/, '').repla
  */
 function world (
   on: On,
-  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript, plugins = [], tmux }: { plugins?: object[]; tmux?: string; files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
+  { files = { '1.png': 300 * 1024 }, draft = '', env = {}, platform = 'linux', missing = [], refusing = {}, window = 'shown', readingMs = 0, pixels = [[RED, RED], [BLUE, BLUE]], transcript, plugins = [], tmux, version = '2.1.352', cell }: { version?: string; cell?: { width: number; height: number }; plugins?: object[]; tmux?: string; files?: Record<string, number>; platform?: 'linux' | 'macos' | 'windows'; draft?: string; env?: Record<string, string>; missing?: string[]; refusing?: Record<string, string>; window?: 'shown' | 'error'; readingMs?: number; pixels?: number[][]; transcript?: string } = {}
 ) {
   const isWindows = platform === 'windows'
   const temp = isWindows ? posix(`${WIN_TEMP}\\claude`) : '/tmp/claude-501'
@@ -56,6 +56,9 @@ function world (
   const windowsPath = (path: string) => `\\\\wsl.localhost\\Ubuntu${path.replaceAll('/', '\\')}`
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: session.id }))
+  on('session.version', () => ({ value: { version } }))
+  // The size of a cell as the terminal told Claude Code; 2.1.325 has no such value.
+  if (cell) on('state.get', ($, e, next) => ((e as { plugin?: string }).plugin === 'engine' ? { value: { value: cell, version: 0 } } : next(e)))
   on('session.root', () => ({ value: root }))
   on('session.cwd', () => ({ value: root }))
   on('prompt.read', () => (box.error !== undefined ? { deny: box.error } : { value: { text: box.text, cursor: box.text.length } }))
@@ -204,7 +207,7 @@ test('a pasted image gets a chip above the prompt, its card shown while the poin
 
   await point(ui, 'chip:1')
   expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Raster', props: { columns: 2, rows: 1 } })
-  expect(await ui.find({ type: 'Text', text: /\[Image #1\] PNG · 300 KB/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^\[Image #1\] click: open, Alt-click: show in folder/ })).toBeDefined()
   expect(w.runs).toContainEqual(['magick', ...LIMITS, `${FOLDER}/images/1.png`, '-resize', '800x800', `BMP3:${FOLDER}/image-preview/1.bmp`])
 
   await point(ui, 'chip:1', 'leave')
@@ -332,7 +335,7 @@ test('after /clear the new session reads its images again', async ($, on) => {
   await w.clock.settle()
   const ui = await band($)
   await point(ui, 'chip:1')
-  expect(await ui.find({ type: 'Text', text: /\[Image #1\] PNG/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^\[Image #1\] click/ })).toBeDefined()
 
   w.session.id = 's-2'
   await w.clock.advance(5000)
@@ -514,10 +517,10 @@ test('a card writes every cell it covers, caption and all, so the transcript und
   await w.clock.settle()
   const ui = await band($)
   await point(ui, 'chip:1')
-  const caption = await ui.find({ type: 'Text', text: /^\[Image #1\] PNG · 300 KB/ })
-  expect(caption).toMatchObject({ text: '[Image #1] PNG · 300 KB'.padEnd(20) })
-  // A picture two cells wide under a caption of 23: centered, the cells beside it written blank.
-  expect((await ui.findAll({ type: 'Text', text: /^ +$/ })).map(found => found.text)).toEqual([' '.repeat(10), ' '.repeat(11)])
+  const caption = await ui.find({ type: 'Text', text: /^\[Image #1\] click/ })
+  expect(caption).toMatchObject({ text: '[Image #1] click: open, Alt-click: show in folder' })
+  // A picture two cells wide under a caption of 49: centered, the cells beside it written blank.
+  expect((await ui.findAll({ type: 'Text', text: /^ +$/ })).map(found => found.text)).toEqual([' '.repeat(23), ' '.repeat(24)])
 })
 
 test('told the terminal draws pictures, the card sends it the picture as PNG bytes', async ($, on) => {
@@ -540,11 +543,11 @@ test('moving from one listed image to the next opens the next card, the leave an
   await hover(w, message, 'sent:1')
   await point(message, 'sent:1', 'leave')
   await hover(w, message, 'sent:2')
-  expect(await message.find({ type: 'Text', text: /^\[Image #2\] PNG/ })).toBeDefined()
+  expect(await message.find({ type: 'Text', text: /^\[Image #2\] click/ })).toBeDefined()
 
   await hover(w, message, 'sent:1')
   await point(message, 'sent:2', 'leave')
-  expect(await message.find({ type: 'Text', text: /^\[Image #1\] PNG/ })).toBeDefined()
+  expect(await message.find({ type: 'Text', text: /^\[Image #1\] click/ })).toBeDefined()
 })
 
 test('rows a resumed session draws a block at a time, the newest first, stand in the transcript\'s order', async ($, on) => {
@@ -675,6 +678,27 @@ test('an image its viewer fails to open is shown in the file manager', async ($,
   expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${FOLDER}/images/1.png`)
 })
 
+test('an Alt-click on a chip shows the image in the file manager', async ($, on) => {
+  const w = world(on, { draft: '[Image #1]' })
+  await startSession($)
+  await w.clock.settle()
+  const ui = await band($)
+  await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', alt: true, in: 'chip:1' })
+  await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', alt: true, in: 'chip:1' })
+  await w.clock.settle()
+  expect(opened(w)).toEqual([])
+  expect(w.runs.find(argv => argv[0] === 'dbus-send')).toContain(`array:string:file://${FOLDER}/images/1.png`)
+})
+
+test('under a picture with room for it the caption says what the image is and what the clicks do', async ($, on) => {
+  const w = world(on, { draft: '[Image #1]', pixels: Array.from({ length: 40 }, () => Array.from({ length: 200 }, () => RED)) })
+  await startSession($)
+  await w.clock.settle()
+  const ui = await band($)
+  await point(ui, 'chip:1')
+  expect(await ui.find({ type: 'Text', text: /^\[Image #1\] PNG · 300 KB · click: open, Alt-click: show in folder +$/ })).toBeDefined()
+})
+
 test('a sent prompt\'s [Image #N] on its first line takes the pointer and the click: hover shows, a click opens', async ($, on) => {
   const w = world(on, { files: { '1.png': 2048, '2.png': 2048 } })
   await running($, w.clock)
@@ -744,9 +768,10 @@ test('a prompt the engine drew first under a stand-in id counts once: the card f
   await w.clock.settle()
 
   await hover(w, message, 'sent:1')
-  // The placeholder's three rows are not there: under the reply's ten and the prompt's three, 13 are empty.
-  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -13 } })
-  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 10 + 3 + 13 - 3 } })
+  // The placeholder's three rows are not there: under the reply's ten, the prompt's three and its list's
+  // one, 13 are empty.
+  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -14 } })
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 10 + 3 + 1 + 13 - 3 } })
 })
 
 test('a tool group the engine drew under its tool\'s id until the turn ended counts once', async ($, on) => {
@@ -761,9 +786,10 @@ test('a tool group the engine drew under its tool\'s id until the turn ended cou
   await w.clock.settle()
 
   await hover(w, message, 'sent:1')
-  // Under four rows of the group, two of the turn's length and the prompt's three, 17 are empty.
-  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -17 } })
-  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 4 + 2 + 3 + 17 - 3 } })
+  // Under four rows of the group, two of the turn's length, the prompt's three and its list's one, 17 are
+  // empty.
+  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -18 } })
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 4 + 2 + 3 + 1 + 17 - 3 } })
 })
 
 test('in Ghostty the terminal draws the picture itself, from the stored PNG', async ($, on) => {
@@ -774,6 +800,52 @@ test('in Ghostty the terminal draws the picture itself, from the stored PNG', as
   await point(ui, 'chip:1')
   expect(await ui.find({ key: 'image-1' })).toMatchObject({ type: 'Image', props: { source: { file: `${FOLDER}/images/1.png`, format: 'png' } } })
 })
+
+const GHOSTTY = { TERM_PROGRAM: 'ghostty', TERM: 'xterm-ghostty' }
+const CELL = { width: 22, height: 48 }
+
+test('where Claude Code draws thumbnails under a sent prompt, each list row keeps its chip and the card stands clear of them', async ($, on) => {
+  // Pictures twice as wide as tall: eight rows by 35 columns each, and a frame around.
+  const w = world(on, { files: { '1.png': 2048, '2.png': 2048 }, env: GHOSTTY, version: '2.1.353', cell: CELL, pixels: Array.from({ length: 400 }, () => Array.from({ length: 800 }, () => RED)) })
+  await running($, w.clock)
+  await reply($, 'a-0', { first: 30, last: 39, of: 40 })
+  const message = await sent($, 'compare [Image #1] with [Image #2]', { first: 0, last: 1, of: 2 })
+  const after = await reply($, 'a-1', { first: 0, last: 5, of: 20 })
+  await w.clock.settle()
+  expect(keyed(await message.drawn(), 'listed-1')).toMatchObject({ props: { bottom: -1 } })
+  expect(keyed(await message.drawn(), 'listed-2')).toMatchObject({ props: { bottom: -1 - 11 } })
+
+  await hover(w, message, 'sent:2')
+  // The frames end before column 2 + 35 + 2, and one more is left between.
+  expect(keyed(await after.drawn(), 'float-2')).toMatchObject({ props: { left: 40 } })
+
+  // The prompt gone over the top row, the row under the list has the chips, where the list still is.
+  await message.redraw({ text: 'compare [Image #1] with [Image #2]', origin: { kind: 'composer' }, isExpanded: false, onScreen: null })
+  expect(keyed(await after.drawn(), 'under-1')).toMatchObject({ props: { top: -22 } })
+  expect(keyed(await after.drawn(), 'under-2')).toMatchObject({ props: { top: -11 } })
+})
+
+// The same prompt where Claude Code draws no thumbnail: a second image is listed right under the first.
+const PLAIN: { name: string; env: Record<string, string>; version: string; has?: true }[] = [
+  { name: 'Ghostty with a Claude Code before 2.1.353', env: GHOSTTY, version: '2.1.352' },
+  { name: 'thumbnails turned off', env: { ...GHOSTTY, CLAUDE_CODE_IMAGE_THUMBNAILS: '0' }, version: '2.1.358' },
+  { name: 'a model on Bedrock', env: { ...GHOSTTY, CLAUDE_CODE_USE_BEDROCK: '1' }, version: '2.1.358' },
+  { name: 'a terminal without pictures', env: { CLAUDE_CODE_IMAGE_THUMBNAILS: '1' }, version: '2.1.358' },
+  { name: 'another terminal that shows pictures', env: { CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1' }, version: '2.1.358' },
+  { name: 'iTerm2 before 3.7.9', env: { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.8' }, version: '2.1.358' },
+  { name: 'iTerm2 3.7.9', env: { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.9' }, version: '2.1.358', has: true },
+  { name: 'kitty', env: { TERM: 'xterm-kitty' }, version: '2.1.358', has: true },
+  { name: 'thumbnails turned on in a terminal the user named', env: { CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1', CLAUDE_CODE_IMAGE_THUMBNAILS: '1' }, version: '2.1.358', has: true }
+]
+for (const { name, env, version, has } of PLAIN) {
+  test(`${has ? 'room for thumbnails' : 'no room for thumbnails'}: ${name}`, async ($, on) => {
+    const w = world(on, { files: { '1.png': 2048, '2.png': 2048 }, env, version, pixels: Array.from({ length: 400 }, () => Array.from({ length: 400 }, () => RED)) })
+    await running($, w.clock)
+    const message = await sent($, 'compare [Image #1] with [Image #2]', { first: 0, last: 1, of: 2 })
+    await w.clock.settle()
+    expect(keyed(await message.drawn(), 'listed-2')).toMatchObject({ props: { bottom: has ? -12 : -2 } })
+  })
+}
 
 const ITERM = { TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.7.10', TERM: 'xterm-256color' }
 const TMUX = { TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.8', TERM: 'tmux-256color', TMUX: '/tmp/tmux-501/default,4242,0', TMUX_PANE: '%3' }
