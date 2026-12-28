@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { Ledger } from './ledger'
-import type { Row } from './ledger'
+import type { Row, Sizes } from './ledger'
 
 type Lines = { first: number; last: number; of: number } | null
 
@@ -31,7 +31,8 @@ test('a sent prompt\'s card goes to the side of the prompt with more room', () =
   const high = ledger()
   high.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
   high.note(row('r-1', 'AssistantMessage', { first: 0, last: 19, of: 20 }))
-  expect(high.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 20, edge: 'last' })
+  // The reply's 20 rows and the four empty ones between it and the prompt box.
+  expect(high.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 24, edge: 'last', lift: -4 })
 })
 
 test('rows beyond what the screen holds are taken off a card\'s room: the engine moves a card too tall onto its prompt', () => {
@@ -71,9 +72,9 @@ test('a tool group the engine drew first under its tool\'s id counts once while 
   noted.note(row('collapsed-toolu_01Cd', 'ToolGroup', { first: 0, last: 1, of: 2 }))
   noted.note(row('collapsed-9a7d3e40', 'ToolGroup', { first: 0, last: 1, of: 2 }))
   noted.note(row('r-2', 'AssistantMessage', { first: 0, last: 9, of: 10 }))
-  // Under the prompt the two groups and the two replies, 3 + 2 + 2 + 10: a card four rows taller
-  // would lie over the label that opened it.
-  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-2', rows: 17, edge: 'last' })
+  // Under the prompt the two groups and the two replies, 3 + 2 + 2 + 10, and the seven empty rows down
+  // to the prompt box: the groups' first drawings, four rows more, would leave three.
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1')).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-2', rows: 24, edge: 'last', lift: -7 })
 })
 
 test('rows drawn a block at a time, the newest block first, stand in the transcript\'s order', () => {
@@ -147,4 +148,53 @@ test('a prompt with images that went off screen tells the row under its list to 
   expect(noted.hiddenPromptAbove('r-1')).toBeUndefined()
   expect(noted.note(row('m-1', 'UserMessage', null, '[Image #1]'))).toBe(true)
   expect(noted.hiddenPromptAbove('r-1')).toBe('m-1')
+})
+
+// A wide picture on a screen of 172 columns, its label in the list under the prompt.
+const WIDE: Sizes = { columns: 156, rows: 42, left: 16, sideColumns: 156, sideRows: 42 }
+
+test('a sent prompt\'s card is as large wherever the prompt stands on a full screen', () => {
+  // The screen holds 29 rows of the transcript; the prompt's first row goes from its top to its end.
+  for (let above = 3; above <= 21; above += 3) {
+    const noted = ledger(36)
+    noted.note(row('r-0', 'AssistantMessage', { first: 40 - above, last: 39, of: 40 }))
+    noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+    noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 26 - above, of: 40 }))
+    const card = noted.placeOf(1, 'm-1/sent:1', 'm-1', WIDE)
+    expect(card).toEqual({ id: 1, target: 'm-1/sent:1', host: 'r-1', rows: 28, edge: 'last', lift: 1, left: 16, columns: 156 })
+  }
+})
+
+test('a card that fits whole over or under its prompt covers neither, and is no wider than beside the label', () => {
+  const low: Sizes = { ...WIDE, rows: 12, sideRows: 12 }
+  const noted = ledger(36)
+  noted.note(row('r-0', 'AssistantMessage', { first: 10, last: 24, of: 25 }))
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 11, of: 12 }))
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1', low)).toEqual({ id: 1, target: 'm-1/sent:1', host: 'm-1', rows: 16, edge: 'first', columns: 156 })
+})
+
+test('a low card beside its label stands level with it', () => {
+  const noted = ledger(36)
+  noted.note(row('r-0', 'AssistantMessage', { first: 10, last: 22, of: 23 }))
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 13, of: 14 }))
+  // 14 rows under the prompt, half the card's 18 rows below them.
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1', { ...WIDE, rows: 18, sideRows: 18 })).toMatchObject({ host: 'r-1', rows: 18, lift: 5, left: 16 })
+})
+
+test('in a short transcript the card takes the empty rows down to the prompt box', () => {
+  const noted = ledger(50)
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, '[Image #1]'))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 5, of: 6 }))
+  // Of the 43 rows five are the logo's, eight the transcript's, one the list's and one is spare.
+  expect(noted.placeOf(1, 'm-1/sent:1', 'm-1', WIDE)).toMatchObject({ host: 'r-1', rows: 36, lift: -28, left: 16 })
+})
+
+test('beside a label in the middle of the text a card smaller than over the prompt is not taken', () => {
+  const noted = ledger(36)
+  noted.note(row('r-0', 'AssistantMessage', { first: 10, last: 27, of: 28 }))
+  noted.note(row('m-1', 'UserMessage', { first: 0, last: 1, of: 2 }, 'text [Image #1]'))
+  noted.note(row('r-1', 'AssistantMessage', { first: 0, last: 8, of: 9 }))
+  expect(noted.placeOf(1, 'm-1/token:1', 'm-1', { ...WIDE, left: 91, sideColumns: 81, sideRows: 15 })).toMatchObject({ host: 'm-1', rows: 19, edge: 'first' })
 })

@@ -408,12 +408,14 @@ test('rows that left the screen unannounced, on a jump to the top or in the ctrl
   for (const row of gone) await row.unmount()
   await reply($, 'a-0', { first: 0, last: 14, of: 15 })
   const message = await sent($, 'look at [Image #1]', { first: 0, last: 1, of: 2 })
-  await reply($, 'a-1', { first: 0, last: 9, of: 10 })
+  const after = await reply($, 'a-1', { first: 0, last: 9, of: 10 })
   await w.clock.settle()
 
   await hover(w, message, 'sent:1')
-  // The reply's 15 rows and the prompt's own empty top row.
-  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 16 - 3 } })
+  // Neither side of the prompt holds the picture whole: beside the label it has the 15 rows of the
+  // reply above, the prompt's two and the ten of the reply under it.
+  expect(await after.find({ key: 'float-1' })).toMatchObject({ props: { left: 16 } })
+  expect(await after.find({ key: 'image-1' })).toMatchObject({ props: { rows: 27 - 3 } })
 })
 
 test('a tool call and its result, drawn under one id, are two rows: both count, and one holds the card', async ($, on) => {
@@ -426,7 +428,10 @@ test('a tool call and its result, drawn under one id, are two rows: both count, 
 
   await hover(w, message, 'sent:1')
   expect(await call.find({ key: 'float-1' })).toBeUndefined()
-  expect(await result.find({ key: 'image-1' })).toMatchObject({ props: { rows: 3 + 10 - 3 } })
+  // Of the 33 rows five are the logo's, 2 + 3 + 10 the transcript's, one the list's and one is spare:
+  // the card goes down over the eleven empty ones left.
+  expect(await result.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -11 } })
+  expect(await result.find({ key: 'image-1' })).toMatchObject({ props: { rows: 2 + 3 + 10 + 11 - 3 } })
 
   // Drawn again where they were, they have not moved: the card stays.
   await call.redraw()
@@ -728,7 +733,7 @@ test('where the engine drew the prompt on other rows than the wrap counts, no [I
   expect(await message.find({ key: 'sent:1' })).toBeDefined()
 })
 
-test('a prompt the engine drew first under a stand-in id counts once: the card above it fits the rows there', async ($, on) => {
+test('a prompt the engine drew first under a stand-in id counts once: the card fits the rows there', async ($, on) => {
   const w = world(on, { files: { '1.png': 2048 }, pixels: TALL })
   await running($, w.clock)
   await reply($, 'a-0', { first: 0, last: 9, of: 10 })
@@ -739,8 +744,9 @@ test('a prompt the engine drew first under a stand-in id counts once: the card a
   await w.clock.settle()
 
   await hover(w, message, 'sent:1')
-  // Ten rows of the reply and one spare, none of the logo: the placeholder's three are not there.
-  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 11 - 3 } })
+  // The placeholder's three rows are not there: under the reply's ten and the prompt's three, 13 are empty.
+  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -13 } })
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 10 + 3 + 13 - 3 } })
 })
 
 test('a tool group the engine drew under its tool\'s id until the turn ended counts once', async ($, on) => {
@@ -755,8 +761,9 @@ test('a tool group the engine drew under its tool\'s id until the turn ended cou
   await w.clock.settle()
 
   await hover(w, message, 'sent:1')
-  // Four rows of the group, two of the turn's length and one spare, none of the logo.
-  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 7 - 3 } })
+  // Under four rows of the group, two of the turn's length and the prompt's three, 17 are empty.
+  expect(await message.find({ key: 'float-1' })).toMatchObject({ props: { bottom: -17 } })
+  expect(await message.find({ key: 'image-1' })).toMatchObject({ props: { rows: 4 + 2 + 3 + 17 - 3 } })
 })
 
 test('in Ghostty the terminal draws the picture itself, from the stored PNG', async ($, on) => {
