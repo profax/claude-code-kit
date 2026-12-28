@@ -3,6 +3,19 @@
 Notable changes, newest first. One version covers the whole kit: quotaline
 and the plugins.
 
+## 0.1.22 (2026-12-28)
+
+- **image-preview**: the picture of a sent prompt keeps its size as the
+  conversation scrolls. Before, it could shrink to half when the prompt stood
+  in the middle of the screen, and it opened tiny in a short conversation. When
+  there is no room for it above or below the prompt, it now opens beside the
+  `[Image #N]` label.
+- **image-preview**: the card no longer covers the thumbnails that Claude Code
+  2.1.353 or later draws under a sent prompt, and the labels of the second and
+  later images respond to the pointer again.
+- **image-preview**: Alt-click (Option-click on a Mac) shows the image in the
+  file manager, and the card says what each click does.
+
 ## 0.1.21 (2026-12-27)
 
 - **security**: a new plugin with a skill that checks a project against the
