@@ -8,9 +8,10 @@ export type Picture =
  * transcript row it floats on, by its id in the ledger (null: the band holds it, or a window); how
  * many rows it may take; and whether it stands on that row's last row on screen, ends just above its
  * first, or is a Windows window of its own, outside the terminal; `lift`, how many rows above that
- * last row it stands.
+ * last row it stands, below it when negative; `left`, the column it starts at, 0 without; and `columns`,
+ * how many it may take.
  */
-export type Shown = { id: number; target: string; host: string | null; rows: number; edge: 'last' | 'first' | 'window'; lift?: number }
+export type Shown = { id: number; target: string; host: string | null; rows: number; edge: 'last' | 'first' | 'window'; lift?: number; left?: number; columns?: number }
 
 declare module 'claude-code' {
   interface PluginState {

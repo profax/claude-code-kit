@@ -2,7 +2,7 @@
 // order, and where a card that floats over the rows can go.
 import type { EventOf } from 'claude-code'
 
-import { BOTTOM_ROWS } from './screen'
+import { BOTTOM_ROWS, HEADER_ROWS } from './screen'
 import { idsIn } from './tokens'
 import type { Shown } from '../types'
 
@@ -47,6 +47,13 @@ export type Queued = { uuid: string; after: readonly string[] }
 
 const MIN_CARD_ROWS = 6
 
+/**
+ * How a picture's card can be sized: `columns` and `rows`, what it takes with the whole screen to
+ * itself, the same wherever its prompt stands; and beside the label that opened it, from column
+ * `left` on, `sideColumns` wide and `sideRows` tall.
+ */
+export type Sizes = { columns: number; rows: number; left: number; sideColumns: number; sideRows: number }
+
 export class Ledger {
   /** Every transcript row drawn, by `rowIdOf`. */
   readonly rows = new Map<string, Noted>()
@@ -57,6 +64,7 @@ export class Ledger {
   moves = 0
   /** The screen's height; a guess until the engine first says. */
   screenRows = 40
+  screenColumns = 80
   /** Where each message stands in the transcript, by `messageOf`; the uuid of the last one read. */
   #places = new Map<string, number>()
   #read = 0
@@ -83,6 +91,10 @@ export class Ledger {
   note (e: Row) {
     if (e.viewport && e.viewport.rows !== this.screenRows) {
       this.screenRows = e.viewport.rows
+      this.moves++
+    }
+    if (e.viewport && e.viewport.columns !== this.screenColumns) {
+      this.screenColumns = e.viewport.columns
       this.moves++
     }
     const rowId = rowIdOf(e)
@@ -284,8 +296,11 @@ export class Ledger {
    * neither. Only known rows count, so the count is never too high. While the transcript is scrolled
    * back the engine writes "Jump to bottom" over the screen's last row, and a card under the list
    * stands a row higher.
+   *
+   * With `sizes` the card is as large wherever the prompt stands: where neither side of the prompt
+   * holds it whole, it stands beside the label, over any rows, the prompt's own text included.
    */
-  placeOf (id: number, target: string, prompt?: string): Shown | null {
+  placeOf (id: number, target: string, prompt?: string, sizes?: Sizes): Shown | null {
     if (prompt === undefined) return { id, target, host: null, rows: 0, edge: 'last' }
     const order = this.order()
     const showing = this.#showing()
@@ -294,8 +309,14 @@ export class Ledger {
     const count = (list: typeof showing) => list.reduce((sum, [, row]) => sum + row.onScreen.last - row.onScreen.first + 1, 0)
     const isScrolledBack = lowest !== undefined && (lowest[1].onScreen.last < lowest[1].onScreen.of - 1 ||
       [...this.rows].some(([requestId, row]) => row.onScreen === null && order.get(requestId)! > lowest[1].order && !this.isReplaced(requestId, row)))
-    const lift = isScrolledBack ? 1 : 0
-    const onLowest = (rows: number): Shown => ({ id, target, host: lowest![0], rows, edge: 'last', ...(lift > 0 && { lift }) })
+    // A short transcript has nothing under it down to the prompt box, but for the lists of images,
+    // which no row tells of; one row is kept spare.
+    const isFull = isScrolledBack || showing.some(([, row]) => row.onScreen.first > 0) || [...this.rows.values()].some(row => row.onScreen === null)
+    const lists = showing.reduce((sum, [requestId]) => sum + idsIn(this.rows.get(requestId)!.text ?? '').length, 0)
+    const free = isFull ? 0 : Math.max(0, room - HEADER_ROWS - count(showing) - lists - 1)
+    const lift = isScrolledBack ? 1 : -free
+    const sized = sizes && { columns: sizes.columns }
+    const onLowest = (rows: number): Shown => ({ id, target, host: lowest![0], rows, edge: 'last', ...(lift !== 0 && { lift }), ...sized })
 
     const at = showing.findIndex(([requestId]) => requestId === prompt)
     if (at === -1) {
@@ -312,10 +333,24 @@ export class Ledger {
     const gone = Math.max(0, count(showing) - room)
     // Never over the logo: Claude Code does not draw it again, and what a card leaves there stays.
     const above = message.first > 0 ? 0 : Math.min(room, count(showing.slice(0, at)) + 1 - gone)
-    const under = Math.min(room, count(showing.slice(at + 1)) - gone) - lift
-    if (Math.max(above, under) < MIN_CARD_ROWS) return null
+    const below = Math.max(0, count(showing.slice(at + 1)) - gone)
+    const under = Math.min(room, below) - lift
+    const most = Math.max(above, under)
+    if (sizes) {
+      // The screen's last row is left free even where nothing says it is scrolled back: "Jump to
+      // bottom" shows as soon as the empty row under the transcript is off screen.
+      const foot = isFull ? 1 : -free
+      const all = Math.min(room, count(showing)) - foot
+      const side = Math.min(all, sizes.sideRows)
+      if (most < Math.min(all, sizes.rows) && side > most && side >= MIN_CARD_ROWS) {
+        // Level with the label, as far as the screen's edges let it.
+        const up = Math.max(foot, Math.min(below - Math.floor(side / 2), all + foot - side))
+        return { id, target, host: lowest![0], rows: side, edge: 'last', ...(up !== 0 && { lift: up }), left: sizes.left, columns: sizes.sideColumns }
+      }
+    }
+    if (most < MIN_CARD_ROWS) return null
     return above >= under
-      ? { id, target, host: prompt, rows: above, edge: 'first' }
+      ? { id, target, host: prompt, rows: above, edge: 'first', ...sized }
       : onLowest(under)
   }
 }

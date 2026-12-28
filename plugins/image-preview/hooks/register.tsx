@@ -15,7 +15,7 @@ import { graphicsOf } from './terminal'
 import type { Graphics } from './terminal'
 import { Ledger, rowIdOf, TRANSCRIPT } from './ledger'
 import { forgetReaders, saidBy, write } from './readers'
-import type { Placed, Queued, Row } from './ledger'
+import type { Placed, Queued, Row, Sizes } from './ledger'
 import { idsIn, PROMPT_AT, tokensOn } from './tokens'
 import { windowCommand } from './window'
 import type { Pixels } from './pixels'
@@ -81,6 +81,8 @@ const thumbs = new Map<number, Pixels>()
 const loading = new Set<number>()
 const failed = new Set<number>()
 const cells = new Map<string, string>()
+// The column a token in a prompt's text starts at, by the target it opens a card as.
+const tokenColumns = new Map<string, number>()
 const views = new Map<number, string>()
 const ledger = new Ledger()
 let movesShown = 0
@@ -116,6 +118,7 @@ async function followSession ($: Engine) {
   failed.clear()
   cells.clear()
   views.clear()
+  tokenColumns.clear()
   await update($, pictures, () => ({}))
   await change($, () => null)
 }
@@ -485,7 +488,7 @@ async function openWindow ($: Engine, id: number) {
   const off = ++windowsOff
   // A module unloaded meanwhile ends the wait: nothing is left to turn back on.
   void $.clock.sleep(WINDOW_RETRY_MS).then(() => { if (off === windowsOff) windowed = canWindow }, () => undefined)
-  await change($, now => (now?.edge === 'window' ? placeFor(now.id, now.target) : now))
+  await change($, now => (now?.edge === 'window' ? placeFor($, now.id, now.target) : now))
 }
 
 function closeWindow () {
@@ -538,7 +541,7 @@ function card ({ Box, Image, Raster, Text }: Ui, all: Record<string, Picture>, i
 }
 
 const sameShown = (a: Shown | null, b: Shown | null) =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.target === b.target && a.host === b.host && a.rows === b.rows && a.edge === b.edge && a.lift === b.lift)
+  a === b || (a !== null && b !== null && a.id === b.id && a.target === b.target && a.host === b.host && a.rows === b.rows && a.edge === b.edge && a.lift === b.lift && a.left === b.left && a.columns === b.columns)
 
 // How long a card just opened may take to be drawn.
 const DRAWN_MS = 300
@@ -590,10 +593,31 @@ const isFromPrompt = (now: Shown) => /\/(sent|token):/.test(now.target)
 
 const closeChipCard = (now: Shown | null) => (now && !isFromPrompt(now) ? null : now)
 
+/** The columns beside a label that starts at `column` and is `length` wide: on its wider side, with a cell between. */
+function besideLabel (column: number, length: number) {
+  const after = column + length + 1
+  const isRight = ledger.screenColumns - after >= column - 1
+  const columns = Math.min(MAX_COLUMNS, isRight ? ledger.screenColumns - after : column - 1)
+  return { left: isRight ? after : column - 1 - columns, columns }
+}
+
+const besideListed = () => besideLabel(LISTED_AT, '[Image #1]'.length).columns
+
+/** The sizes the card of a picture can have; a picture not read yet is taken for as tall as can be. */
+function sizesOf (picture: Picture | undefined, id: number, target: string): Sizes {
+  const rowsIn = (columns: number) =>
+    picture && !('error' in picture) ? pictureIn(picture, { columns, rows: MAX_ROWS }).rows + CARD_ROWS : MAX_ROWS
+  const columns = besideListed()
+  const beside = besideLabel(tokenColumns.get(target) ?? LISTED_AT, `[Image #${id}]`.length)
+  return { columns, rows: rowsIn(columns), left: beside.left, sideColumns: beside.columns, sideRows: rowsIn(beside.columns) }
+}
+
 /** A target is `<site>/<chip key>`; for the tokens of a sent prompt the site is the prompt itself. */
-const placeFor = (id: number, target: string): Shown | null => windowed
-  ? { id, target, host: null, rows: 0, edge: 'window' }
-  : ledger.placeOf(id, target, /\/chip:/.test(target) ? undefined : target.slice(0, target.indexOf('/')))
+async function placeFor ($: Engine, id: number, target: string): Promise<Shown | null> {
+  if (windowed) return { id, target, host: null, rows: 0, edge: 'window' }
+  if (/\/chip:/.test(target)) return ledger.placeOf(id, target)
+  return ledger.placeOf(id, target, target.slice(0, target.indexOf('/')), sizesOf((await read($, pictures))[id], id, target))
+}
 
 /**
  * Chips over the list of a hidden prompt's images (`hiddenPromptAbove`), drawn from the row under
@@ -644,13 +668,13 @@ async function float ($: Engine, e: Row, drawn: RenderElement, overlays: RenderE
   let floating: RenderElement | undefined
   if (isHost) {
     await reread($, now.id)
-    const bounds = { columns: Math.max(8, Math.min(MAX_COLUMNS, (e.viewport?.columns ?? 80) - 4)), rows: Math.min(MAX_ROWS, now.rows) }
+    const bounds = { columns: Math.max(8, Math.min(MAX_COLUMNS, now.columns ?? (e.viewport?.columns ?? 80) - 4)), rows: Math.min(MAX_ROWS, now.rows) }
     const bottom = now.edge === 'last' ? onScreen.of - 1 - onScreen.last + (now.lift ?? 0) : onScreen.of - 1
     const picture = (await read($, pictures))[now.id]
     const size = picture && !('error' in picture) ? pictureIn(picture, bounds) : undefined
     logPlace($, `card ${now.id} on ${rowId.slice(0, 13)} ${e.component} ${onScreen.first}-${onScreen.last}/${onScreen.of} at its ${now.edge} row, bottom ${bottom}: room ${now.rows} rows, card ${size ? `${size.rows + CARD_ROWS} rows (picture ${size.columns}x${size.rows})` : '1 row'}; ${ledger.describe()}`)
     floating = (
-      <Box key={`float-${now.id}`} position="absolute" bottom={bottom} left={0}>
+      <Box key={`float-${now.id}`} position="absolute" bottom={bottom} left={now.left ?? 0}>
         {card(ui, await read($, pictures), now.id, bounds)}
       </Box>
     )
@@ -762,7 +786,7 @@ export const register: Register = (on) => {
         await recount($, site)
         await catchUp($)
       }
-      return placeFor(Number(chip[2]), target)
+      return placeFor($, Number(chip[2]), target)
     })
     return result
   })
@@ -805,6 +829,7 @@ export const register: Register = (on) => {
       const picture = all[id]
       if (placed.has(id) || !picture || 'error' in picture) continue
       placed.add(id)
+      tokenColumns.set(`${rowIdOf(e)}/token:${id}`, PROMPT_AT + column)
       overlays.push(
         <Box key={`token-${id}`} position="absolute" top={1 + row} left={PROMPT_AT + column}>
           <Client key={`token:${id}`} module="./chip.tsx" width={length} height={1} />
