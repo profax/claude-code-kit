@@ -1,0 +1,76 @@
+# Classes of holes the p/ci set does not cover. The same file in every project.
+# A false finding is silenced with `nosemgrep: <id>` and a reason in the same comment.
+rules:
+  - id: astro-set-html
+    languages: [generic]
+    paths:
+      include: ["*.astro"]
+    severity: WARNING
+    message: >-
+      set:html puts a string into the page as HTML, unescaped. Text from a CMS, a panel, or
+      markdown goes through a sanitizer first; JSON in <script> has "<" replaced with "\u003c".
+    # a line that names a sanitizer or escaping is not a finding
+    patterns:
+      - pattern-regex: 'set:html\s*=\s*\{(?!\s*JSON\.stringify\()'
+      - pattern-not-regex: '[^\n]*(?i:sanitiz|escape|jsonForScript|purify|ammonia|bluemonday)[^\n]*'
+
+  - id: json-in-script-unescaped
+    languages: [generic]
+    paths:
+      include: ["*.astro", "*.ts", "*.tsx", "*.js", "*.mjs", "*.jsx", "*.html"]
+    severity: WARNING
+    message: >-
+      JSON.stringify inside <script> without replacing "<": a "</script>" in the data closes
+      the tag and runs as a script. Replace "<" with "\u003c".
+    pattern-either:
+      - pattern-regex: 'set:html\s*=\s*\{\s*JSON\.stringify\((?![^\n]*\.replace\()'
+      - pattern-regex: '<script[^>]*>\s*\$\{\s*JSON\.stringify\((?![^\n]*\.replace\()'
+
+  - id: raw-html-sink
+    languages: [generic]
+    paths:
+      include: ["*.astro", "*.ts", "*.tsx", "*.js", "*.mjs", "*.jsx", "*.vue", "*.svelte"]
+    severity: WARNING
+    message: >-
+      A string goes into the DOM as HTML (innerHTML, outerHTML, insertAdjacentHTML,
+      dangerouslySetInnerHTML, v-html, {@html}). Data from a server or a CMS goes through a
+      sanitizer or textContent.
+    patterns:
+      - pattern-either:
+          - pattern-regex: '\.(?:inner|outer)HTML\s*\+?=(?!=)(?!\s*(?:''''|""|``)\s*;)'
+          - pattern-regex: '\.insertAdjacentHTML\('
+          - pattern-regex: 'dangerouslySetInnerHTML\s*='
+          - pattern-regex: '\bv-html\s*='
+          - pattern-regex: '\{@html\s'
+      - pattern-not-regex: '[^\n]*(?i:sanitiz|escape|jsonForScript|purify|ammonia|bluemonday)[^\n]*'
+
+  - id: markdown-raw-html
+    languages: [generic]
+    paths:
+      include: ["*.ts", "*.tsx", "*.js", "*.mjs", "*.astro", "*.go", "*.rs"]
+    severity: WARNING
+    message: >-
+      Markdown is rendered with raw HTML: a tag in the text reaches the page as is. Turn HTML
+      off in the renderer or pass the result through a sanitizer (DOMPurify, sanitize-html,
+      bluemonday, ammonia).
+    # a line that names a sanitizer is not a finding: the result is cleaned right there
+    patterns:
+      - pattern-either:
+          - pattern-regex: '\bhtml\s*:\s*true\b'
+          - pattern-regex: '\bhtml\.WithUnsafe\(\)'
+          - pattern-regex: '\bunsafe_\s*=\s*true\b'
+          - pattern-regex: '\bhtml::push_html\('
+      - pattern-not-regex: '[^\n]*(?:sanitize|[Pp]urify|ammonia|bluemonday)[^\n]*'
+
+  # apart from markdown-raw-html: marked is a JS library, and Rust and Go code names its own functions so
+  - id: markdown-marked
+    languages: [generic]
+    paths:
+      include: ["*.ts", "*.tsx", "*.js", "*.mjs", "*.astro"]
+    severity: WARNING
+    message: >-
+      marked lets raw HTML from the text through to the page: pass the result through a
+      sanitizer (DOMPurify, sanitize-html).
+    patterns:
+      - pattern-regex: '\bmarked(?:\.parse)?\('
+      - pattern-not-regex: '[^\n]*(?:sanitize|[Pp]urify)[^\n]*'
